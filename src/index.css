@@ -1,0 +1,105 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Playfair+Display:ital,wght@0,400;0,700;1,400&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Playfair Display", serif;
+  
+  --color-brand-orange: #FF6A00;
+  --color-brand-orange-light: #FF8A00;
+  --color-brand-purple: #A855F7;
+  --color-brand-purple-dark: #9333EA;
+  
+  --animate-glow-orange: glow-orange 2s ease-in-out infinite alternate;
+  --animate-glow-purple: glow-purple 2s ease-in-out infinite alternate;
+
+  @keyframes glow-orange {
+    from { box-shadow: 0 0 5px rgba(255, 106, 0, 0.2), 0 0 10px rgba(255, 106, 0, 0.2); }
+    to { box-shadow: 0 0 10px rgba(255, 106, 0, 0.5), 0 0 20px rgba(255, 106, 0, 0.3); }
+  }
+  @keyframes glow-purple {
+    from { box-shadow: 0 0 5px rgba(168, 85, 247, 0.2), 0 0 10px rgba(168, 85, 247, 0.2); }
+    to { box-shadow: 0 0 10px rgba(168, 85, 247, 0.5), 0 0 20px rgba(168, 85, 247, 0.3); }
+  }
+}
+
+:root {
+  --bg: #050505;
+  --ink: #ffffff;
+  --brand-orange: #FF6A00;
+  --brand-purple: #A855F7;
+}
+
+html {
+  scroll-behavior: smooth;
+  background-color: var(--bg);
+  color: var(--ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  overflow-x: hidden;
+  /* Prevent blue tap highlight on mobile */
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Mobile touch optimization: instant tap response, no bounce */
+button, a, [role="button"] {
+  touch-action: manipulation;
+}
+
+/* Reduce motion for users who prefer it (accessibility + perf) */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Custom scrollbar for luxury feel */
+::-webkit-scrollbar {
+  width: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #050505;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #333;
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-orange);
+}
+
+.glow-orange {
+  box-shadow: 0 0 15px rgba(255, 106, 0, 0.4);
+}
+
+.glow-purple {
+  box-shadow: 0 0 15px rgba(168, 85, 247, 0.4);
+}
+
+.text-glow-orange {
+  text-shadow: 0 0 10px rgba(255, 106, 0, 0.5);
+}
+
+.text-glow-purple {
+  text-shadow: 0 0 10px rgba(168, 85, 247, 0.5);
+}
+
+.thin-scrollbar::-webkit-scrollbar {
+  height: 4px;
+}
+.thin-scrollbar::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.02);
+}
+.thin-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+.thin-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--brand-orange);
+}

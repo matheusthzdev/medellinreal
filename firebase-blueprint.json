@@ -1,0 +1,36 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "A product in the catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier." },
+        "name": { "type": "string", "description": "Product name." },
+        "brand": { "type": "string", "description": "Product brand." },
+        "puffs": { "type": "string", "description": "Number of puffs." },
+        "battery": { "type": "string", "description": "Battery capacity." },
+        "description": { "type": "string", "description": "Product description." },
+        "features": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of features."
+        },
+        "flavors": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "List of available flavors."
+        },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": ["name", "brand", "puffs", "battery", "description", "flavors"]
+    }
+  },
+  "firestore": {
+    "products": {
+      "schema": "Product",
+      "description": "Collection of products in the catalog."
+    }
+  }
+}

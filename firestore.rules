@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: products
+    // Document ID: auto-generated or manual
+    // Fields:
+    //   - name: string (required)
+    //   - brand: string (required)
+    //   - puffs: string (required)
+    //   - battery: string (required)
+    //   - description: string (required)
+    //   - features: list (required)
+    //   - flavors: list (required)
+    //   - createdAt: timestamp (required)
+    //   - updatedAt: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+        (request.auth.token.email == "mathgamermine@gmail.com" && request.auth.token.email_verified == true);
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['name', 'brand', 'puffs', 'battery', 'description', 'flavors']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             data.brand is string && data.brand.size() > 0 &&
+             data.puffs is string &&
+             data.battery is string &&
+             data.description is string && data.description.size() < 1000 &&
+             data.flavors is list && data.flavors.size() > 0 && data.flavors.size() < 50;
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /products/{productId} {
+      // Anyone can read products
+      allow read: if true;
+      
+      // Only admin can create, update, or delete products
+      allow create: if isAdmin() && isValidProduct(request.resource.data);
+      allow update: if isAdmin() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      // Open for admin operations via custom login
+      allow read, write: if true;
+    }
+
+    match /movements/{movementId} {
+      // Open for custom login usage
+      allow read, write: if true;
+    }
+
+    match /customers/{customerId} {
+      // Anyone can create; open for management
+      allow read, write: if true;
+    }
+
+    match /influencers/{influencerId} {
+      // Open for management
+      allow read, write: if true;
+    }
+
+    match /warrantyClaims/{claimId} {
+      // Open for warranty claim management
+      allow read, write: if true;
+    }
+
+    match /accessKeys/{keyId} {
+      // Read for login validation, write for admin key management
+      allow read, write: if true;
+    }
+
+    match /batches/{batchId} {
+      // Open for inventory management
+      allow read, write: if true;
+    }
+
+    match /coupons/{couponId} {
+      // Open for coupon management
+      allow read, write: if true;
+    }
+
+    match /banners/{bannerId} {
+      // Open for banner management
+      allow read, write: if true;
+    }
+
+    match /consignment_partners/{partnerId} {
+      // Open for consignment management
+      allow read, write: if true;
+    }
+
+    match /consignment_movements/{movementId} {
+      // Open for consignment tracking
+      allow read, write: if true;
+    }
+  }
+}
