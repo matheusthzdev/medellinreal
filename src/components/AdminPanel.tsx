@@ -4121,27 +4121,20 @@ export function AdminPanel() {
 
                   <div className="space-y-2 pt-4 border-t border-white/5">
                     <div className="flex justify-between items-center text-[9px]">
-                      <span className="text-white/30 uppercase tracking-widest">Lucro Real das Vendas:</span>
-                      <span className="font-mono text-white/50">{formatCurrency(globalFaturamentoRecebido)}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-[9px]">
                       <span className="text-white/30 uppercase tracking-widest">Aportes Realizados (+):</span>
                       <span className="font-mono text-green-400/60">+{formatCurrency(totalGlobalDeposits)}</span>
-                    </div>
-                    <div className="flex justify-between items-center text-[9px]">
-                      <span className="text-white/30 uppercase tracking-widest">Capital de Giro (Estoque):</span>
-                      <span className="font-mono text-white/50">+{formatCurrency(totalGlobalProductCost)}</span>
                     </div>
                     <div className="flex justify-between items-center text-[9px]">
                       <span className="text-white/30 uppercase tracking-widest">Saques Efetuados (-):</span>
                       <span className="font-mono text-red-400/60">-{formatCurrency(totalGlobalWithdrawals)}</span>
                     </div>
-                    <div className="mt-4 p-4 bg-green-500/10 border border-green-500/20 rounded-2xl flex flex-col items-center justify-center relative overflow-hidden group/saque">
+                    <div className="mt-4 p-5 bg-gradient-to-br from-green-500/15 to-emerald-600/10 border-2 border-green-400/30 rounded-2xl flex flex-col items-center justify-center relative overflow-hidden group/saque shadow-[0_0_30px_rgba(34,197,94,0.15)]">
                       <div className="absolute inset-0 bg-gradient-to-r from-transparent via-green-400/10 to-transparent -translate-x-full group-hover/saque:translate-x-full transition-transform duration-1000" />
-                      <span className="text-[8px] text-green-400/80 font-black uppercase tracking-[0.3em] mb-1 text-center">Saldo Real em Banco</span>
-                      <span className="text-xl font-mono font-black text-green-400 drop-shadow-[0_0_15px_rgba(34,197,94,0.4)]">
-                        {formatCurrency(totalCaixaGeral)}
+                      <span className="text-[8px] text-green-400/80 font-black uppercase tracking-[0.3em] mb-2 text-center">💰 Lucro Disponível para Saque</span>
+                      <span className="text-3xl font-mono font-black text-green-400 drop-shadow-[0_0_25px_rgba(34,197,94,0.5)] animate-pulse" style={{ animationDuration: '3s' }}>
+                        {formatCurrency(totalCaixaGeral - capitalDeGiroEstoque)}
                       </span>
+                      <span className="text-[7px] text-green-400/40 font-bold uppercase tracking-[0.2em] mt-2">Caixa Total − Capital de Giro</span>
                     </div>
                   </div>
                 </div>
