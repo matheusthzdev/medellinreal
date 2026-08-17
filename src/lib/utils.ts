@@ -5,9 +5,10 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function formatPhone(phone: string | undefined | null) {
+export function formatPhone(phone: any) {
   if (!phone) return "";
-  const cleaned = phone.replace(/\D/g, "");
+  const strPhone = String(phone).trim();
+  const cleaned = strPhone.replace(/\D/g, "");
   
   if (cleaned.length === 11) {
     return `(${cleaned.slice(0, 2)}) ${cleaned.slice(2, 7)}-${cleaned.slice(7)}`;
@@ -16,7 +17,7 @@ export function formatPhone(phone: string | undefined | null) {
     return `(${cleaned.slice(0, 2)}) ${cleaned.slice(2, 6)}-${cleaned.slice(6)}`;
   }
   
-  return phone;
+  return strPhone;
 }
 
 export function openWhatsApp(phone: string, text: string) {
@@ -67,6 +68,8 @@ export const flavorEmojis: Record<string, string> = {
   "citrus": "🍋",
   "rainbow": "🌈",
   "miami": "🧊",
+  "arctic": "🧊",
+  "artic": "🧊",
   "dragon": "🐉",
   "churro": "🥖",
   "milkshake": "🥛",
@@ -83,7 +86,9 @@ export const flavorEmojis: Record<string, string> = {
   "passion": "🟡",
   "triple berry": "🫐",
   "bubbaloo": "🍬",
-  "lush": "🍬"
+  "lush": "🍬",
+  "frozen": "❄️",
+  "mojito": "🍹"
 };
 
 export function getFlavorWithEmoji(flavorName: string): string {

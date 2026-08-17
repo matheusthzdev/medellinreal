@@ -39,6 +39,7 @@ export interface ConsignmentMovement {
   amount?: number;
   status: 'pending' | 'completed';
   date: Timestamp;
+  paidAt?: Timestamp;
   observation?: string;
 }
 

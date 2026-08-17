@@ -1,11 +1,15 @@
 import { motion, AnimatePresence } from "motion/react";
 import { useState, useEffect } from "react";
-import { cn } from "@/src/lib/utils";
-import { Menu, X, ChevronDown, User, LogOut, ShieldCheck, Link2 } from "lucide-react";
+import { cn, openWhatsApp } from "@/src/lib/utils";
+import { Menu, X, ChevronDown, User, LogOut, ShieldCheck, Link2, Truck } from "lucide-react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { logOut } from "../lib/firebase";
 import { subscribeToProducts, isProductInStock, Product } from "../services/productService";
+import { subscribeToGeneralStats } from "../services/settingsService";
+
+import { PROMO_CONFIG } from "../config/promoConfig";
+import { PromoTopBar } from "./PromoTopBar";
 
 // Hardcoded fallbacks if DB is empty, but we'll use dynamic products mostly
 const fallbackOptions = [
@@ -16,7 +20,6 @@ const fallbackOptions = [
   { title: "IGNITE V55 ULTRA THIN", href: "#product-v55" },
   { title: "ELFBAR BC 10.000", href: "#product-bc10000" },
 ];
-
 export function Navbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -33,6 +36,8 @@ export function Navbar() {
     }
   };
 
+  const [freeShippingAllSite, setFreeShippingAllSite] = useState(false);
+
   useEffect(() => {
     const handleScroll = () => {
       setScrolled(window.scrollY > 50);
@@ -44,23 +49,65 @@ export function Navbar() {
       setProducts(fetched);
     });
 
+    // Subscribe to general stats for site-wide free shipping
+    const unsubscribeStats = subscribeToGeneralStats((stats) => {
+      setFreeShippingAllSite(!!stats.freeShippingAllSite);
+    });
+
     return () => {
       window.removeEventListener("scroll", handleScroll);
       unsubscribe();
+      unsubscribeStats();
     };
   }, []);
 
+  const openFreeShippingWhatsApp = () => {
+    openWhatsApp("555196361194", "Olá!\nGostaria de entender mais e, resgatar o meu FRETE GRÁTIS!");
+  };
+
+  const isBannerVisible = PROMO_CONFIG.active || freeShippingAllSite;
+
   return (
-    <motion.nav
-      initial={{ y: -100 }}
-      animate={{ y: 0 }}
-      transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
-      className={cn(
-        "fixed top-0 left-0 w-full z-50 transition-all duration-700 px-6 md:px-12 py-6",
-        scrolled ? "bg-black/40 backdrop-blur-md py-4 border-b border-white/5" : "bg-transparent"
-      )}
-    >
-      <div className="max-w-7xl mx-auto flex items-center justify-between">
+    <>
+      {/* ── FREE SHIPPING / PROMO BANNER ── */}
+      {PROMO_CONFIG.active ? (
+        <PromoTopBar />
+      ) : freeShippingAllSite ? (
+        <motion.div
+          initial={{ y: -50 }}
+          animate={{ y: 0 }}
+          transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
+          onClick={openFreeShippingWhatsApp}
+          className="fixed top-0 left-0 w-full z-50 cursor-pointer overflow-hidden bg-gradient-to-r from-[#FF6A00] via-[#FF8A00] to-[#FF6A00] hover:from-[#FF5500] hover:via-[#FF7700] hover:to-[#FF5500] transition-all duration-500 shadow-[0_4px_20px_rgba(255,106,0,0.3)] group w-full"
+        >
+          <div className="flex items-center custom-marquee whitespace-nowrap py-2.5 md:py-3 w-max">
+            {Array.from({ length: 8 }).map((_, i) => (
+              <span key={i} className="inline-flex items-center gap-3 mx-8 text-white">
+                <Truck className="w-4 h-4 md:w-5 md:h-5 flex-shrink-0 group-hover:animate-bounce" />
+                <span className="text-[11px] md:text-sm font-black uppercase tracking-[0.3em] md:tracking-[0.5em] drop-shadow-md">
+                  FRETE GRÁTIS
+                </span>
+                <span className="text-[9px] md:text-xs font-medium opacity-80 tracking-wider">
+                  — Clique para saber mais!
+                </span>
+                <span className="text-white/60">✦</span>
+              </span>
+            ))}
+          </div>
+        </motion.div>
+      ) : null}
+
+      <motion.nav
+        initial={{ y: -100 }}
+        animate={{ y: 0 }}
+        transition={{ duration: 1, ease: [0.22, 1, 0.36, 1] }}
+        className={cn(
+          "absolute left-0 w-full transition-all duration-700 px-6 md:px-12 py-6 z-40",
+          isBannerVisible ? "top-[32px] md:top-[38px]" : "top-0",
+          scrolled ? "bg-black/40 backdrop-blur-md py-4 border-b border-white/5" : "bg-transparent"
+        )}
+      >
+        <div className="max-w-7xl mx-auto flex items-center justify-between">
         <Link to="/">
           <motion.div
             whileHover={{ scale: 1.05 }}
@@ -200,6 +247,7 @@ export function Navbar() {
           </button>
         </div>
       </div>
+    </motion.nav>
 
       {/* Mobile Menu Overlay */}
       <AnimatePresence>
@@ -323,7 +371,7 @@ export function Navbar() {
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.nav>
+    </>
   );
 }
 

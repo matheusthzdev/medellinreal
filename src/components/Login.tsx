@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { ShieldCheck, Mail, Lock, Phone, ArrowRight, Eye, EyeOff, Loader2, XCircle, KeyRound } from "lucide-react";
-import { auth, db } from "../lib/firebase";
+import { ShieldCheck, Mail, Lock, Phone, ArrowRight, Eye, EyeOff, Loader2, XCircle, KeyRound, Clock } from "lucide-react";
+import { auth, db, logOut } from "../lib/firebase";
 import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updatePassword as fbUpdatePassword, signInAnonymously } from "firebase/auth";
-import { collection, query, where, getDocs, doc, updateDoc, onSnapshot, serverTimestamp } from "firebase/firestore";
+import { collection, query, where, getDocs, doc, updateDoc, serverTimestamp, addDoc } from "firebase/firestore";
+
 import { useNavigate } from "react-router-dom";
 import { cn, formatPhone, openWhatsApp } from "@/src/lib/utils";
 import { getAuthorizedCustomer, addCustomer, checkCustomerExistsByPhone, getCustomerByPhone, checkUsernameExists, getCustomerByUsername, updateCustomer } from "../services/userService";
@@ -42,14 +43,14 @@ export function Login() {
   const [whatsAppLink, setWhatsAppLink] = useState("");
 
   // Password reset flow states
-  const [resetRequestSent, setResetRequestSent] = useState(false);
   const [resetPhone, setResetPhone] = useState("");
   const [resetCustomerId, setResetCustomerId] = useState("");
+  const [resetCustomerName, setResetCustomerName] = useState("");
   const [passwordResetApproved, setPasswordResetApproved] = useState(false);
-  const resetListenerRef = useRef<(() => void) | null>(null);
+  const [passwordChanged, setPasswordChanged] = useState(false);
 
   const navigate = useNavigate();
-  const { user, isPending, isClient, isAdmin, isBlocked } = useAuth();
+  const { user, isPending, isClient, isAdmin, isBlocked, isInactive, customerData } = useAuth();
 
   useEffect(() => {
     if (isClient || isAdmin) {
@@ -107,35 +108,7 @@ export function Login() {
     return () => clearTimeout(timer);
   }, [instagram]);
 
-  // Cleanup the Firestore listener on unmount
-  useEffect(() => {
-    return () => {
-      if (resetListenerRef.current) resetListenerRef.current();
-    };
-  }, []);
 
-  // Start real-time listener when password reset request is sent
-  useEffect(() => {
-    if (!resetRequestSent || !resetCustomerId) return;
-
-    // Detach any existing listener
-    if (resetListenerRef.current) resetListenerRef.current();
-
-    const customerDocRef = doc(db, "customers", resetCustomerId);
-    const unsub = onSnapshot(customerDocRef, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        if (data.passwordResetApproved === true) {
-          setPasswordResetApproved(true);
-          setPassword("");
-          setError("");
-          setSuccess("");
-        }
-      }
-    });
-
-    resetListenerRef.current = unsub;
-  }, [resetRequestSent, resetCustomerId]);
 
   const handleRequestAccess = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,6 +181,8 @@ export function Login() {
 
       let usedAccessKeyType: 'lead' | 'client' | null = null;
 
+      let usedAccessKeyLoyaltyPoints = 0;
+
       // If no influencer or customer found, try temporary access key
       if (!referrerType) {
         const accessKey = await validateAccessKey(inviteCode.trim());
@@ -218,6 +193,7 @@ export function Login() {
           referrerUsername = "admin_key";
           usedAccessKeyId = accessKey.id;
           usedAccessKeyType = accessKey.targetType || 'client';
+          usedAccessKeyLoyaltyPoints = accessKey.loyaltyPoints || 0;
         }
       }
 
@@ -257,7 +233,8 @@ export function Login() {
         referredByName: referrerName,
         referredByIdentity: referrerIdentity,
         referredByType: referrerType,
-        internalNotes: usedAccessKeyId ? `Aprovado Automaticamente via Chave: ${usedAccessKeyType}` : "Solicitado via Username de Indicação"
+        loyaltyPoints: usedAccessKeyLoyaltyPoints,
+        internalNotes: usedAccessKeyId ? `Aprovado Automaticamente via Chave: ${usedAccessKeyType}${usedAccessKeyLoyaltyPoints > 0 ? ` (Fidelidade: ${usedAccessKeyLoyaltyPoints} Tokens)` : ''}` : "Solicitado via Username de Indicação"
       });
 
       // Mark access key as used if it was a temp key
@@ -422,29 +399,18 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
         const activeDoc = snap.docs.find(d => d.data().status === "active");
         const customerDoc = activeDoc || snap.docs[0];
         const customerId = customerDoc.id;
+        const customerName = customerDoc.data().name || "";
 
-        // Write the password reset request flag
-        await updateDoc(doc(db, "customers", customerId), {
-          passwordResetPending: true,
-          passwordResetApproved: false,
-        });
-
+        // Go straight to the new password form — no admin approval needed
         setResetCustomerId(customerId);
         setResetPhone(phone);
-        setResetRequestSent(true);
+        setResetCustomerName(customerName);
+        setPasswordResetApproved(true);
+        setPassword("");
         setError("");
-        
-        // Notify Admin via WhatsApp
-        const adminPhone = "555196361194";
-        const customerName = customerDoc.data().name || "Cliente";
-        const whatsMsg = `\u{1F512} SOLICITAÇÃO DE REDEFINIÇÃO — MEDELLIN REAL\n\n\u{1F464} Nome: ${customerName}\n\u{1F4DE} Telefone: ${formatPhone(phone)}\n\nO cliente solicitou a redefinição de sua senha de acesso. Por favor, analise e aprove no painel administrativo para liberar o novo cadastro de senha.`;
-        
-        setWhatsAppLink(whatsMsg);
-        openWhatsApp(adminPhone, whatsMsg);
 
-        setSuccess("Solicitação enviada! Clique no botão abaixo para avisar o administrador no WhatsApp.");
       } catch (err: any) {
-        setError("Erro ao enviar solicitação: " + err.message);
+        setError("Erro ao iniciar redefinição: " + err.message);
       } finally {
         setIsLoading(false);
       }
@@ -487,40 +453,75 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
         await createUserWithEmailAndPassword(auth, loginIdentity, password);
       } catch (createErr: any) {
         if (createErr.code === "auth/email-already-in-use" || createErr.code === "auth/email-already-exists") {
+          // Ensure we have an active Auth session so Firestore permissions pass
+          if (!auth.currentUser) {
+            await signInAnonymously(auth);
+          }
+
           // If user already exists, we store the new password in Firestore as a fallback
-          // This allows the user to login via our custom bypass since we can't update Auth password without old pass
           await updateDoc(doc(db, "customers", resetCustomerId), {
-            accessPassword: password, // Store encrypted-like or plain for bypass
-            passwordResetPending: false,
-            passwordResetApproved: false,
+            accessPassword: password,
+            lastPasswordResetAt: serverTimestamp(),
+            passwordResetSeen: false,
             updatedAt: serverTimestamp()
           });
 
+          // Safely log the password reset for admin visibility
+          try {
+            await addDoc(collection(db, "passwordResetLogs"), {
+              customerId: resetCustomerId,
+              customerName: resetCustomerName || "Cliente",
+              phone: resetPhone,
+              method: method,
+              resetAt: serverTimestamp(),
+              seen: false
+            });
+          } catch (logErr) {
+            console.warn("Could not record password reset log:", logErr);
+          }
+
           // AUTO LOGIN VIA BYPASS
           localStorage.setItem("mdl_bypass_auth", resetCustomerId);
-          await signInAnonymously(auth);
 
-          setSuccess("Senha redefinida com sucesso! Você já está logado.");
+          setPasswordChanged(true);
           setTimeout(() => {
-            setResetRequestSent(false);
             setPasswordResetApproved(false);
+            setPasswordChanged(false);
             navigate("/");
-          }, 2000);
+          }, 2500);
           return;
         }
         throw createErr;
       }
 
-      // If created successfully, clear flags
+      // If created successfully, clear old flags and set reset timestamp
+      if (!auth.currentUser) {
+        await signInAnonymously(auth);
+      }
+
       await updateDoc(doc(db, "customers", resetCustomerId), {
-        passwordResetPending: false,
-        passwordResetApproved: false,
-        accessPassword: null, // Clear fallback if Auth is working
+        accessPassword: null,
+        lastPasswordResetAt: serverTimestamp(),
+        passwordResetSeen: false,
         updatedAt: serverTimestamp()
       });
 
-      setSuccess("Senha definida com sucesso! Redirecionando...");
-      setTimeout(() => navigate("/"), 1500);
+      // Safely log the password reset for admin visibility
+      try {
+        await addDoc(collection(db, "passwordResetLogs"), {
+          customerId: resetCustomerId,
+          customerName: resetCustomerName || "Cliente",
+          phone: resetPhone,
+          method: method,
+          resetAt: serverTimestamp(),
+          seen: false
+        });
+      } catch (logErr) {
+        console.warn("Could not record password reset log:", logErr);
+      }
+
+      setPasswordChanged(true);
+      setTimeout(() => navigate("/"), 2500);
     } catch (err: any) {
       console.error(err);
       setError(err.message || "Erro ao definir nova senha.");
@@ -602,6 +603,22 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
     }
   };
 
+  const handleRequestReactivation = async () => {
+    if (!customerData) return;
+    setIsLoading(true);
+    setError("");
+    try {
+      await updateCustomer(customerData.id, { reactivationRequested: true });
+      
+      const whatsMsg = `Olá! Minha conta foi bloqueada por inatividade e gostaria de solicitar a reativação.\n\nNome: ${customerData.name}\nUsuário: ${customerData.username || "Não definido"}\nTelefone: ${customerData.phone || "Não definido"}`;
+      openWhatsApp("555196361194", whatsMsg);
+    } catch (err: any) {
+      setError(err.message || "Erro ao solicitar reativação.");
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-black flex flex-col items-center justify-start md:justify-center py-8 px-4 md:p-6 font-sans relative overflow-y-auto">
       {/* Background Accent */}
@@ -621,21 +638,95 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
               animate={{ scale: 1, opacity: 1 }}
               className={cn(
                 "inline-flex items-center justify-center w-12 h-12 md:w-16 md:h-16 rounded-2xl md:rounded-3xl mb-4 md:mb-8 shadow-[0_0_40px_rgba(255,106,0,0.3)]",
-                passwordResetApproved ? "bg-brand-orange" : "bg-brand-orange"
+                passwordChanged ? "bg-green-500" : isInactive ? "bg-amber-500/20 border border-amber-500/40" : passwordResetApproved ? "bg-brand-orange" : "bg-brand-orange"
               )}
             >
-              {passwordResetApproved ? <KeyRound className="w-6 h-6 md:w-8 md:h-8 text-white" /> : <ShieldCheck className="w-6 h-6 md:w-8 md:h-8 text-white" />}
+              {passwordChanged ? <ShieldCheck className="w-6 h-6 md:w-8 md:h-8 text-white" /> : isInactive ? <Clock className="w-6 h-6 md:w-8 md:h-8 text-amber-500" /> : passwordResetApproved ? <KeyRound className="w-6 h-6 md:w-8 md:h-8 text-white" /> : <ShieldCheck className="w-6 h-6 md:w-8 md:h-8 text-white" />}
             </motion.div>
             <h1 className="text-2xl md:text-4xl font-black text-white uppercase tracking-widest mb-2 md:mb-4">
-              {passwordResetApproved ? "Nova Senha" : resetRequestSent ? "Aguardando Aprovação" : requestSent ? "Cadastrar Senha" : isRequestMode ? "Solicitar Acesso" : "Acesso Exclusivo"}
+              {passwordChanged ? "Senha Alterada!" : isInactive ? "Conta Inativa" : passwordResetApproved ? "Nova Senha" : requestSent ? "Cadastrar Senha" : isRequestMode ? "Solicitar Acesso" : "Acesso Exclusivo"}
             </h1>
             <p className="text-white/40 text-[9px] md:text-[10px] uppercase tracking-[0.3em] font-medium italic mb-4 md:mb-8">
-              {passwordResetApproved ? "Redefinição aprovada pelo admin" : resetRequestSent ? "Solicitação enviada ao administrador" : requestSent ? "Defina sua senha de acesso" : isRequestMode ? "Envie seus dados para análise" : "Catálogo Privado • Medellin Real"}
+              {passwordChanged ? "Sua senha foi redefinida com sucesso" : isInactive ? "Sua conta foi bloqueada por inatividade" : passwordResetApproved ? "Crie sua nova senha de acesso" : requestSent ? "Defina sua senha de acesso" : isRequestMode ? "Envie seus dados para análise" : "Catálogo Privado • Medellin Real"}
             </p>
           </div>
 
-          {/* === PASSWORD RESET APPROVED: NEW PASSWORD FORM === */}
-          {passwordResetApproved ? (
+          {/* === INACTIVE ACCOUNT / REACTIVATION FLOW === */}
+          {isInactive ? (
+            <motion.div
+              className="text-center space-y-6"
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+            >
+              <div className="space-y-4">
+                <p className="text-white/50 text-xs leading-relaxed max-w-[280px] mx-auto">
+                  Sua conta está bloqueada por inatividade. Clique no botão abaixo para solicitar a reativação.
+                </p>
+              </div>
+
+              {customerData?.reactivationRequested ? (
+                <div className="p-6 bg-amber-500/10 border border-amber-500/20 rounded-2xl space-y-3">
+                  <p className="text-[10px] uppercase tracking-widest text-amber-400 font-black">
+                    ⏳ Reativação solicitada
+                  </p>
+                  <p className="text-[10px] text-white/60 leading-relaxed">
+                    Sua solicitação de reativação já foi enviada. O administrador irá analisar os seus dados e, liberar o seu acesso no painel de controle.
+                  </p>
+                </div>
+              ) : (
+                <button
+                  onClick={handleRequestReactivation}
+                  disabled={isLoading}
+                  className="w-full group relative px-8 py-5 bg-brand-orange text-white overflow-hidden transition-all hover:bg-brand-orange/80 shadow-[0_0_40px_rgba(255,106,0,0.4)] rounded-2xl flex items-center justify-center gap-4 disabled:opacity-50"
+                >
+                  {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+                    <>
+                      <Phone className="w-4 h-4" />
+                      <span className="text-[11px] font-black uppercase tracking-[0.4em]">Solicitar Reativação</span>
+                    </>
+                  )}
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => logOut()}
+                className="w-full text-[9px] uppercase tracking-widest text-white/20 hover:text-white transition-colors mt-4 block"
+              >
+                Entrar com outra conta
+              </button>
+            </motion.div>
+          ) : false ? (
+            null /* removed old waiting-for-approval screen */
+          ) : passwordChanged ? (
+            <motion.div
+              className="text-center space-y-6"
+              initial={{ opacity: 0, scale: 0.9 }}
+              animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
+            >
+              <div className="inline-flex items-center justify-center w-24 h-24 bg-green-500/15 rounded-full border-2 border-green-500/40 shadow-[0_0_60px_rgba(34,197,94,0.2)]">
+                <ShieldCheck className="w-12 h-12 text-green-400" />
+              </div>
+              <div className="space-y-3">
+                <h3 className="text-white font-black uppercase text-xl tracking-widest">Senha Alterada!</h3>
+                <p className="text-white/50 text-xs leading-relaxed max-w-[260px] mx-auto">
+                  Sua senha foi redefinida com sucesso. Você já está sendo redirecionado para o catálogo.
+                </p>
+              </div>
+              <div className="p-5 bg-green-500/10 border border-green-500/20 rounded-2xl">
+                <p className="text-[10px] uppercase tracking-widest text-green-400 font-black text-center">
+                  ✅ Acesso liberado com nova senha
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2">
+                <Loader2 className="w-4 h-4 text-white/30 animate-spin" />
+                <span className="text-[9px] uppercase tracking-widest text-white/20">Redirecionando...</span>
+              </div>
+            </motion.div>
+
+          /* === PASSWORD RESET APPROVED: NEW PASSWORD FORM === */
+          ) : passwordResetApproved ? (
             <motion.form
               onSubmit={handleSetNewPassword}
               className="space-y-6"
@@ -644,7 +735,7 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
             >
               <div className="p-5 bg-brand-orange/10 border border-brand-orange/30 rounded-2xl mb-2">
                 <p className="text-[10px] uppercase tracking-widest text-brand-orange font-black text-center">
-                  ✅ Admin liberou sua redefinição
+                  🔑 Redefinição de Senha
                 </p>
                 <p className="text-white/50 text-[9px] text-center mt-1">Crie uma nova senha para continuar</p>
               </div>
@@ -686,16 +777,6 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
                     {error}
                   </motion.p>
                 )}
-                {success && (
-                  <motion.p
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="text-green-500 text-xs font-bold uppercase tracking-widest text-center"
-                  >
-                    {success}
-                  </motion.p>
-                )}
               </AnimatePresence>
 
               <button
@@ -705,66 +786,33 @@ Os administradores irão analisar a sua solicitação cadastral e então, ela se
               >
                 {isLoading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
                   <>
-                    <span className="text-[11px] font-black uppercase tracking-[0.4em]">SENHA</span>
+                    <span className="text-[11px] font-black uppercase tracking-[0.4em]">Salvar Nova Senha</span>
                     <ArrowRight className="w-4 h-4 group-hover:translate-x-2 transition-transform" />
                   </>
                 )}
               </button>
-            </motion.form>
 
-            /* === WAITING FOR ADMIN APPROVAL === */
-          ) : resetRequestSent ? (
-            <motion.div
-              className="text-center space-y-6"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-            >
-              <div className="inline-flex items-center justify-center w-20 h-20 bg-brand-orange/10 rounded-full border border-brand-orange/20">
-                <Loader2 className="w-10 h-10 text-brand-orange animate-spin" />
-              </div>
-              <div>
-                <h3 className="text-white font-black uppercase text-lg tracking-widest mb-4">Aguardando o Admin</h3>
-                <p className="text-white/40 text-xs leading-relaxed max-w-[280px] mx-auto">
-                  Sua solicitação foi enviada. Assim que o administrador aprovar, esta tela abrirá automaticamente o formulário de nova senha.
-                </p>
-              </div>
-              <div className="bg-white/[0.02] border border-white/5 rounded-3xl p-6 space-y-2 text-left">
-                <p className="text-[10px] uppercase tracking-widest text-brand-orange font-black">WhatsApp cadastrado</p>
-                <p className="text-white font-mono">{formatPhone(resetPhone)}</p>
-              </div>
-
-              {whatsAppLink && (
-                <button
-                  onClick={() => openWhatsApp("555196361194", `Olá, fiz uma solicitação de redefinição de senha para o número ${formatPhone(resetPhone)} e aguardo aprovação.`)}
-                  className="w-full py-5 bg-brand-orange text-white rounded-2xl text-[11px] font-black uppercase tracking-[0.3em] hover:bg-brand-orange/80 transition-all shadow-[0_0_40px_rgba(255,106,0,0.3)] flex items-center justify-center gap-3"
-                >
-                  <Phone className="w-4 h-4" />
-                  Avisar no WhatsApp
-                </button>
-              )}
               <button
+                type="button"
                 onClick={() => {
-                  setResetRequestSent(false);
+                  setPasswordResetApproved(false);
                   setResetCustomerId("");
                   setResetPhone("");
-                  setPasswordResetApproved(false);
                   setError("");
-                  setSuccess("");
                   setWhatsAppLink("");
-                  if (resetListenerRef.current) { resetListenerRef.current(); resetListenerRef.current = null; }
                 }}
-                className="text-[9px] uppercase tracking-widest text-white/20 hover:text-white transition-colors"
+                className="w-full text-[9px] uppercase tracking-widest text-white/20 hover:text-white transition-colors"
               >
                 Cancelar e voltar ao login
               </button>
-            </motion.div>
+            </motion.form>
 
           ) : (
             <>{/* normal card content below */}</>
           )}
 
           {/* Normal content — only shown when not in reset flow */}
-          {!resetRequestSent && !passwordResetApproved && (<>
+          {!passwordResetApproved && !passwordChanged && !isInactive && (<>
 
 
 

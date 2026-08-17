@@ -9,7 +9,7 @@ interface ProtectedRouteProps {
 }
 
 export function ProtectedRoute({ children, adminOnly = false, clientOnly = false }: ProtectedRouteProps) {
-  const { user, isAdmin, isClient, loading, isPending, isBlocked, isRejected } = useAuth();
+  const { user, isAdmin, isClient, loading, isPending, isBlocked, isRejected, isInactive } = useAuth();
 
   if (loading) {
     return (
@@ -32,7 +32,7 @@ export function ProtectedRoute({ children, adminOnly = false, clientOnly = false
 
   // Client access (logged in but check status)
   if (clientOnly && !isClient && !isAdmin) {
-    if (isPending || isBlocked || isRejected) {
+    if (isPending || isBlocked || isRejected || isInactive) {
         return <Navigate to="/login" replace />;
     }
     // Fallback: qualquer status não-active também bloqueia

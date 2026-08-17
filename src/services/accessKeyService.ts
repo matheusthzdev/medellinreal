@@ -21,6 +21,7 @@ export interface AccessKey {
   used: boolean;
   usedBy?: string;
   targetType?: 'lead' | 'client';
+  loyaltyPoints?: number;
 }
 
 const COLLECTION_NAME = "accessKeys";
@@ -40,7 +41,12 @@ function generateKey(): string {
 /**
  * Create a new temporary access key
  */
-export const createAccessKey = async (label: string, hoursValid: number = 48, targetType: 'lead' | 'client' = 'client'): Promise<string> => {
+export const createAccessKey = async (
+  label: string, 
+  hoursValid: number = 48, 
+  targetType: 'lead' | 'client' = 'client',
+  loyaltyPoints: number = 0
+): Promise<string> => {
   const key = generateKey();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + hoursValid * 60 * 60 * 1000);
@@ -52,6 +58,7 @@ export const createAccessKey = async (label: string, hoursValid: number = 48, ta
     expiresAt: Timestamp.fromDate(expiresAt),
     used: false,
     targetType,
+    loyaltyPoints,
   });
 
   return key;

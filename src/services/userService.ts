@@ -22,7 +22,7 @@ export interface Customer {
   email?: string;
   phone?: string;
   referredBy?: string; // username of the referrer
-  status: "active" | "pending" | "blocked" | "rejected";
+  status: "active" | "pending" | "blocked" | "rejected" | "inactive";
   referralType?: string;
   influencerHandle?: string;
   isInfluencerValid?: boolean;
@@ -41,17 +41,37 @@ export interface Customer {
   passwordResetPending?: boolean;
   passwordResetApproved?: boolean;
   accessPassword?: string | null;
+  reactivationRequested?: boolean;
+  lastPasswordResetAt?: Timestamp;
+  passwordResetSeen?: boolean;
 }
 
 const COLLECTION_NAME = "customers";
 
 export const subscribeToCustomers = (callback: (customers: Customer[]) => void) => {
-  const q = query(collection(db, COLLECTION_NAME), orderBy("createdAt", "desc"));
+  const q = query(collection(db, COLLECTION_NAME));
   return onSnapshot(q, (snapshot) => {
     const customers = snapshot.docs.map(doc => ({
       id: doc.id,
       ...doc.data()
     })) as Customer[];
+    
+    // In-memory safe sort by createdAt descending
+    customers.sort((a, b) => {
+      const getMillis = (item: Customer) => {
+        if (!item?.createdAt) return 0;
+        if (typeof (item.createdAt as any).toMillis === 'function') {
+          return (item.createdAt as any).toMillis();
+        }
+        if (item.createdAt instanceof Date) {
+          return item.createdAt.getTime();
+        }
+        const parsed = new Date(item.createdAt as any).getTime();
+        return isNaN(parsed) ? 0 : parsed;
+      };
+      return getMillis(b) - getMillis(a);
+    });
+
     callback(customers);
   }, (error) => {
     console.error("Error fetching customers:", error);
@@ -149,6 +169,54 @@ export const incrementLoyaltyPoints = async (customerId: string, pointsToAdd: nu
   const customerRef = doc(db, COLLECTION_NAME, customerId);
   return await updateDoc(customerRef, {
     loyaltyPoints: increment(pointsToAdd),
-    totalPurchases: increment(pointsToAdd)
+    totalPurchases: increment(pointsToAdd),
+    type: "client"
   });
+};
+
+export interface PasswordResetLog {
+  id: string;
+  customerId?: string;
+  customerName?: string;
+  phone?: string;
+  method?: string;
+  resetAt?: Timestamp | any;
+  seen?: boolean;
+  notes?: string;
+}
+
+const RESET_LOGS_COLLECTION = "passwordResetLogs";
+
+export const subscribeToPasswordResetLogs = (callback: (logs: PasswordResetLog[]) => void) => {
+  const q = query(collection(db, RESET_LOGS_COLLECTION));
+  return onSnapshot(q, (snapshot) => {
+    const logs = snapshot.docs.map(doc => ({
+      id: doc.id,
+      ...doc.data()
+    })) as PasswordResetLog[];
+
+    logs.sort((a, b) => {
+      const getMillis = (item: PasswordResetLog) => {
+        if (!item?.resetAt) return 0;
+        if (typeof (item.resetAt as any).toMillis === 'function') {
+          return (item.resetAt as any).toMillis();
+        }
+        if (item.resetAt instanceof Date) {
+          return item.resetAt.getTime();
+        }
+        const parsed = new Date(item.resetAt as any).getTime();
+        return isNaN(parsed) ? 0 : parsed;
+      };
+      return getMillis(b) - getMillis(a);
+    });
+
+    callback(logs);
+  }, (error) => {
+    console.error("Error fetching password reset logs:", error);
+  });
+};
+
+export const deletePasswordResetLog = async (id: string) => {
+  const logRef = doc(db, RESET_LOGS_COLLECTION, id);
+  return await deleteDoc(logRef);
 };

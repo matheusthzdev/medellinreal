@@ -1,5 +1,5 @@
 import { motion, AnimatePresence } from "motion/react";
-import { ChevronRight, Wind, Battery, Droplets, X, ShoppingBag, MessageCircle, CheckCircle2, XCircle, Star, ShieldCheck, Camera, AlertTriangle, Clock, Package, Send, History, Landmark, Link2, Phone, PlayCircle } from "lucide-react";
+import { ChevronRight, Wind, Battery, Droplets, X, ShoppingBag, MessageCircle, CheckCircle2, XCircle, Star, ShieldCheck, Camera, AlertTriangle, Clock, Package, Send, History, Landmark, Link2, Phone, PlayCircle, Truck } from "lucide-react";
 import { cn, formatPhone, openWhatsApp, getFlavorWithEmoji, normalizeFlavorName } from "@/src/lib/utils";
 import { useState, useEffect } from "react";
 import { useAuth } from "../context/AuthContext";
@@ -8,6 +8,8 @@ import { createOrder, generateOrderId, subscribeToOrders, Order } from "../servi
 import { Link } from "react-router-dom";
 import { createWarrantyClaim, subscribeToCustomerClaims, getWarrantyEligibility, fileToBase64, WarrantyClaim, WarrantyReasonType } from "../services/warrantyService";
 import { subscribeToBanners, Banner } from "../services/bannerService";
+import { subscribeToGeneralStats } from "../services/settingsService";
+import { PROMO_CONFIG } from "../config/promoConfig";
 
 // ── Pod Slide Image Mapping ──────────────────────────────────────────
 // Maps product name + flavor to the edited panoramic images in /pastas_pods/
@@ -101,6 +103,24 @@ const getPodSlideImage = (productName: string, flavor: string, isMobile?: boolea
     if (fl.includes('strawberry')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Strawberry Ice/Strawberry_Ice_202605142041.jpeg');
     if (fl.includes('strawberry') && fl.includes('kiwi')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Strawberry Kiwi/Strawberry_Kiwi_202605142041.jpeg');
     if (fl.includes('watermelon')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Watermelon Ice/Watermelon_Ice_202605142041.jpeg');
+    return null;
+  }
+
+  // 8-IGNITE V80 NEW
+  if (name.includes('V80')) {
+    if (fl.includes('apple mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/apple mint/pc.jpeg');
+    if (fl.includes('banana')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/banana ice/pc.jpeg');
+    if (fl.includes('blueberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/blueberry ice/pc.jpeg');
+    if (fl.includes('frozen grape')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen grape/pc.jpeg');
+    if (fl.includes('frozen mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen mint/pc.jpeg');
+    if (fl.includes('frozen strawberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen strawberry/pc.jpeg');
+    if (fl.includes('frozen watermelon') || fl.includes('frozen watermellon')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen watermellon/pc.jpeg');
+    if (fl.includes('grape ice')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/grape ice/pc.jpeg');
+    if (fl.includes('green apple')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/green apple/pc.jpeg');
+    if (fl.includes('icy mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/icy mint/pc.jpeg');
+    if (fl.includes('mojito')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/mojito/pc.jpeg');
+    if (fl.includes('strawberry kiwi')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/strawberry kiwi/pc.jpeg');
+    if (fl.includes('strawberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/strawberry ice/pc.jpeg');
     return null;
   }
 
@@ -225,6 +245,24 @@ const getPodSlideVideo = (productName: string, flavor: string): string | null =>
     if (fl.includes('strawberry')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Strawberry Ice/Animate_image_with_smoke_and_202605142042_5.mp4');
     if (fl.includes('strawberry') && fl.includes('kiwi')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Strawberry Kiwi/Animate_image_with_smoke_and_202605142042_3.mp4');
     if (fl.includes('watermelon')) return encodeURI('/pastas_pods/7-IGNITE V155 ULTRA SLIM/Watermelon Ice/Animate_image_with_smoke_and_202605142042_2.mp4');
+    return null;
+  }
+
+  // 8-IGNITE V80 NEW
+  if (name.includes('V80')) {
+    if (fl.includes('apple mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/apple mint/mobile.mp4');
+    if (fl.includes('banana')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/banana ice/mobile.mp4');
+    if (fl.includes('blueberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/blueberry ice/mobile.mp4');
+    if (fl.includes('frozen grape')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen grape/mobile.mp4');
+    if (fl.includes('frozen mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen mint/mobile.mp4');
+    if (fl.includes('frozen strawberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen strawberry/mobile.mp4');
+    if (fl.includes('frozen watermelon') || fl.includes('frozen watermellon')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/frozen watermellon/mobile.mp4');
+    if (fl.includes('grape ice')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/grape ice/mobile.mp4');
+    if (fl.includes('green apple')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/green apple/mobile.mp4');
+    if (fl.includes('icy mint')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/icy mint/mobile.mp4');
+    if (fl.includes('mojito')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/mojito/mobile.mp4');
+    if (fl.includes('strawberry kiwi')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/strawberry kiwi/mobile.mp4');
+    if (fl.includes('strawberry')) return encodeURI('/pastas_pods/8-IGNITE V80 NEW/strawberry ice/mobile.mp4');
     return null;
   }
 
@@ -430,12 +468,21 @@ export function IgniteCatalog() {
   const [isApplyingCoupon, setIsApplyingCoupon] = useState(false);
   const [isMobileView, setIsMobileView] = useState(false);
   const [activeCouponType, setActiveCouponType] = useState<"shipping" | "amount" | "percentage" | null>(null);
+  const [freeShippingAllSite, setFreeShippingAllSite] = useState(false);
+  const [couponRedeemMode, setCouponRedeemMode] = useState(false);
 
   useEffect(() => {
     const checkMobile = () => setIsMobileView(window.innerWidth < 768);
     checkMobile();
     window.addEventListener('resize', checkMobile);
     return () => window.removeEventListener('resize', checkMobile);
+  }, []);
+
+  useEffect(() => {
+    const unsub = subscribeToGeneralStats((stats) => {
+      setFreeShippingAllSite(!!stats.freeShippingAllSite);
+    });
+    return () => unsub();
   }, []);
 
   // Pre-fill client info from customerData
@@ -474,11 +521,20 @@ export function IgniteCatalog() {
     const code = couponCode.trim().toUpperCase();
     if (!code) return;
 
-    // Special Global Coupon
+    // Special Global Coupon — MDL051EN (legacy)
     if (code === "MDL051EN") {
       setShippingDiscount(20);
       setCouponError("");
       alert(`Cupom Especial ${code} aplicado! Frete grátis liberado.`);
+      return;
+    }
+
+    // Special Global Coupon — MDL4 (available to ALL users: Lead + Client)
+    if (code === "MDL4") {
+      setShippingDiscount(20);
+      setActiveCouponType("shipping");
+      setCouponError("");
+      alert(`🔥 Cupom MDL4 aplicado com sucesso! Frete Grátis liberado para este pedido!`);
       return;
     }
 
@@ -706,6 +762,19 @@ export function IgniteCatalog() {
         newList = prev.filter(item => !(item.productId === productId && item.flavor === flavor));
       } else {
         newList = [...prev, { productId, productName, flavor, quantity: 1 }];
+
+        // Auto-apply MDL4 coupon when in redeem mode and adding an item
+        if (couponRedeemMode) {
+          setCouponCode("MDL4");
+          setShippingDiscount(20);
+          setActiveCouponType("shipping");
+          setCouponError("");
+          setCouponRedeemMode(false);
+          // Open the drawer automatically after a short delay
+          setTimeout(() => {
+            setDrawerOpen(true);
+          }, 400);
+        }
       }
 
       // Update last selected flavor for this product to drive animation
@@ -829,6 +898,8 @@ export function IgniteCatalog() {
     }
 
     try {
+      const effectiveShippingDiscount = freeShippingAllSite ? 20 : shippingDiscount;
+
       // Find the price for items
       const products_map = products.reduce((acc: Record<string, Product>, p) => { acc[p.id] = p; return acc; }, {});
       const orderItems = interestList.map(item => ({
@@ -886,7 +957,7 @@ export function IgniteCatalog() {
       }
 
       const productsTotal = Math.max(0, productsTotalRaw - actualDiscountAmount);
-      const shippingCost = 20 - shippingDiscount;
+      const shippingCost = 20 - effectiveShippingDiscount;
       const totalOrder = productsTotal + Math.max(0, shippingCost);
 
       const formattedCep = clientInfo.cep.length === 8
@@ -901,15 +972,19 @@ export function IgniteCatalog() {
         subtotalMsg += `\n\n\u{1F3AB} *DESCONTO APLICADO (Cupom: ${couponCode})*\n   \u{21B3} Valor Abatido: - ${new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(actualDiscountAmount).replace(/\u00A0/, '')}`;
       }
 
-      if (shippingDiscount >= 20) {
-        subtotalMsg += `\n\n\u{1F69A} *ENTREGA EXPRESSA* (Custo Zero via Cupom: ${couponCode})`;
+      if (effectiveShippingDiscount >= 20) {
+        if (freeShippingAllSite && shippingDiscount < 20) {
+          subtotalMsg += `\n\n\u{1F69A} *ENTREGA EXPRESSA* (Custo Zero - Promoção Frete Grátis)`;
+        } else {
+          subtotalMsg += `\n\n\u{1F69A} *ENTREGA EXPRESSA* (Custo Zero via Cupom: ${couponCode})`;
+        }
       } else if (deliveryType === 'pickup') {
         subtotalMsg += `\n\n\u{1F69A} *RETIRADA EM MÃOS* (Custo Zero)`;
       } else {
         subtotalMsg += `\n\n\u{1F69A} *ENTREGA EXPRESSA* (Porto Alegre e Região): R$20,00`;
       }
 
-      const shippingDisplay = shippingDiscount >= 20 ? "GRÁTIS" : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.max(0, 20 - shippingDiscount)).replace(/\u00A0/, '');
+      const shippingDisplay = effectiveShippingDiscount >= 20 ? "GRÁTIS" : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Math.max(0, 20 - effectiveShippingDiscount)).replace(/\u00A0/, '');
 
       if (paymentMethod === "cartao") {
         const taxPercentage = creditCardFees[installments];
@@ -930,16 +1005,9 @@ export function IgniteCatalog() {
 
       const formattedTotalOrder = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(finalTotal).replace(/\u00A0/, '');
 
-      const addressInfo = `
-\u{1F4CD} *DADOS PARA ENTREGA*
-──────────────────
-\u{1F464} *Nome:* ${clientInfo.fullName}
-\u{1F3E0} *Endereço:* ${clientInfo.address}
-\u{1F522} *Número:* ${clientInfo.number}
-\u{1F5EE} *CEP:* ${formattedCep}
-\u{1F4F1} *Contato:* ${formatPhone(clientInfo.phone) || "Não informado"}
-\u{1F4DD} *OBSERVAÇÃO:* ${clientInfo.observations || "Nenhuma"}
-──────────────────`.trim();
+      const addressInfo = (deliveryType === 'pickup')
+        ? `\u{1F6B6} *Modalidade:* Retirada em Mãos`
+        : `\u{1F4CD} *DADOS PARA ENTREGA*\n──────────────────\n\u{1F464} *Nome:* ${clientInfo.fullName}\n\u{1F3E0} *Endereço:* ${clientInfo.address}\n\u{1F522} *Número:* ${clientInfo.number}\n\u{1F4EC} *CEP:* ${formattedCep}\n\u{1F4F1} *Contato:* ${formatPhone(clientInfo.phone) || "Não informado"}\n\u{1F4DD} *OBSERVAÇÃO:* ${clientInfo.observations || "Nenhuma"}\n──────────────────`.trim();
 
       const header = `\u{1F680} *NOVO PEDIDO - MEDELLIN REAL*\n\u{1F194} *Código do Pedido: ${orderId}*\n\n${itemsText}${giftText}${subtotalMsg}\n\n\u{2B50} *TOTAL DO PEDIDO: ${formattedTotalOrder}*\n\n${addressInfo}`;
       const footer = `\n\nPedido registrado com código ${orderId}. Aguardando confirmação de pagamento.`;
@@ -961,8 +1029,10 @@ export function IgniteCatalog() {
           customerData?.id,
           customerData?.username,
           deliveryType,
-          (shippingDiscount > 0 || productDiscount > 0) ? couponCode : undefined,
-          shippingDiscount,
+          (effectiveShippingDiscount > 0 || productDiscount > 0)
+            ? (couponCode || (freeShippingAllSite ? "FRETE_GRATIS_SITE" : undefined))
+            : undefined,
+          effectiveShippingDiscount,
           productDiscount
         );
 
@@ -1126,9 +1196,41 @@ export function IgniteCatalog() {
     }
   };
 
+  const openFreeShippingWhatsApp = () => {
+    openWhatsApp("555196361194", "Olá!\nQuero usar o cupom MDL4 e ter Frete Grátis no meu pedido!");
+  };
+
   return (
     <div className="bg-black">
-      {/* Interest List Counter / Fidelity Indicator */}
+      {/* ── FLOATING RESGATAR CUPOM MDL4 BUTTON — shows only when cart is empty ── */}
+      <AnimatePresence>
+        {(PROMO_CONFIG.active || freeShippingAllSite) && !drawerOpen && interestList.length === 0 && shippingDiscount === 0 && (
+          <motion.button
+            key="redeem-mdl4-btn"
+            initial={{ opacity: 0, x: -60, scale: 0.8 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -60, scale: 0.8 }}
+            transition={{ type: "spring", damping: 20, stiffness: 200 }}
+            onClick={() => setCouponRedeemMode(prev => !prev)}
+            className={cn(
+              "fixed bottom-8 left-8 z-[60] flex items-center gap-2.5 px-4 py-2.5 rounded-full shadow-xl cursor-pointer border transition-all duration-300",
+              couponRedeemMode
+                ? "bg-gradient-to-r from-[#FFD700] to-[#FF8A00] border-[#FFD700]/60 shadow-[0_0_25px_rgba(255,215,0,0.5)]"
+                : "bg-gradient-to-r from-[#FF6A00] to-[#FF8A00] border-white/20 shadow-[0_4px_20px_rgba(255,106,0,0.4)] hover:shadow-[0_0_30px_rgba(255,106,0,0.7)]"
+            )}
+          >
+            <span className="text-[10px] font-black uppercase tracking-[0.2em] text-black whitespace-nowrap">
+              {couponRedeemMode ? (
+                <>👇 Escolha o item</>
+              ) : (
+                <>🎟️ Cupom <span className="bg-black text-[#FFD700] px-1.5 py-0.5 rounded font-black tracking-widest ml-0.5">MDL4</span></>
+              )}
+            </span>
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* Interest List Counter — only show when MDL4 redeem mode is OFF */}
       <AnimatePresence>
         {interestList.length > 0 && (
           <motion.div
@@ -1136,16 +1238,16 @@ export function IgniteCatalog() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 50, scale: 0.9 }}
             onClick={() => setDrawerOpen(true)}
-            className="fixed bottom-8 right-8 z-[60] flex items-center gap-4 bg-white/[0.01] backdrop-blur-md border border-white/5 p-4 rounded-full shadow-2xl cursor-pointer hover:bg-white/[0.05] transition-all group"
+            className="fixed bottom-8 right-8 z-[60] flex items-center gap-3 bg-white/[0.02] backdrop-blur-md border border-white/10 px-4 py-3 rounded-full shadow-2xl cursor-pointer hover:bg-white/[0.06] transition-all group"
           >
             <div className={cn(
-              "w-10 h-10 rounded-full flex items-center justify-center text-white font-black text-xs shadow-2xl group-hover:scale-110 transition-transform",
-              interestList.length > 0 ? "bg-brand-orange shadow-brand-orange/40" : "bg-brand-purple shadow-brand-purple/40"
+              "w-9 h-9 rounded-full flex items-center justify-center text-white font-black text-xs shadow-2xl group-hover:scale-110 transition-transform",
+              "bg-brand-orange shadow-brand-orange/40"
             )}>
               {interestList.length}
             </div>
-            <span className="text-[10px] uppercase tracking-[0.3em] text-white/60 pr-4 font-bold">
-              Ver Lista de Interesse
+            <span className="text-[10px] uppercase tracking-[0.25em] text-white/50 pr-2 font-bold group-hover:text-white/80 transition-colors">
+              Ver Carrinho
             </span>
           </motion.div>
         )}
@@ -1357,15 +1459,39 @@ export function IgniteCatalog() {
                     </div>
 
                     <div className="p-4 bg-white/[0.03] border border-white/10 rounded-2xl">
-                      <p className="text-white text-[10px] font-black uppercase tracking-widest flex items-center mb-4">
+                      <p className="text-white text-[10px] font-black uppercase tracking-widest flex items-center mb-3">
                         <span className="text-brand-orange mr-2">✦</span> Cupom de Desconto
                       </p>
+
+                      {/* MDL4 Quick-Apply Banner */}
+                      {(PROMO_CONFIG.active || freeShippingAllSite) && shippingDiscount === 0 && (
+                        <button
+                          onClick={() => {
+                            setCouponCode("MDL4");
+                            setShippingDiscount(20);
+                            setActiveCouponType("shipping");
+                            setCouponError("");
+                          }}
+                          className="w-full mb-3 py-2.5 rounded-xl bg-gradient-to-r from-[#FFD700]/15 to-[#FF8A00]/15 border border-[#FFD700]/40 hover:border-[#FFD700]/80 transition-all flex items-center justify-center gap-2 group/mdl4"
+                        >
+                          <span className="text-[10px] font-black uppercase tracking-widest text-white/70 group-hover/mdl4:text-white transition-colors">
+                            🎟️ Aplicar Cupom
+                          </span>
+                          <span className="bg-black text-[#FFD700] px-2 py-0.5 rounded-md font-black tracking-widest text-[11px] shadow-[0_0_8px_rgba(255,215,0,0.4)] group-hover/mdl4:shadow-[0_0_14px_rgba(255,215,0,0.7)] transition-all">
+                            MDL4
+                          </span>
+                          <span className="text-[10px] font-black uppercase tracking-widest text-[#FFD700]">
+                            = FRETE GRÁTIS
+                          </span>
+                        </button>
+                      )}
+
                       <div className="flex flex-col gap-2">
                         <input
                           type="text"
                           value={couponCode}
                           onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
-                          placeholder="CÓDIGO"
+                          placeholder="CÓDIGO DO CUPOM"
                           className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-xs text-white focus:outline-none focus:border-brand-orange transition-all font-mono"
                         />
                         <button
@@ -1377,9 +1503,10 @@ export function IgniteCatalog() {
                         </button>
                       </div>
                       {couponError && <p className="mt-2 text-[9px] text-red-500 uppercase tracking-widest font-black">{couponError}</p>}
-                      {shippingDiscount > 0 && !couponError && (
+                      {(shippingDiscount > 0 || freeShippingAllSite) && !couponError && (
                         <p className="mt-2 text-[9px] text-green-500 uppercase tracking-widest font-black flex items-center gap-1">
                           <CheckCircle2 className="w-3 h-3" /> Frete Grátis Ativado!
+                          {couponCode === "MDL4" && <span className="text-[#FFD700] ml-1">(Cupom MDL4)</span>}
                         </p>
                       )}
                     </div>
@@ -1439,11 +1566,11 @@ export function IgniteCatalog() {
                       <div className="flex justify-between items-center text-[11px] uppercase tracking-widest font-bold text-white/60">
                         <span>Valor de Envio Único</span>
                         <div className="flex items-center gap-2">
-                          {shippingDiscount > 0 && (
+                          {(shippingDiscount > 0 || freeShippingAllSite) && (
                             <span className="font-mono line-through opacity-40">R$ 20,00</span>
                           )}
-                          <span className={cn("font-mono", shippingDiscount > 0 ? "text-green-500 font-black" : "")}>
-                            {shippingDiscount >= 20 ? "GRÁTIS" : `R$ ${(20 - shippingDiscount).toFixed(2).replace('.', ',')}`}
+                          <span className={cn("font-mono", (shippingDiscount > 0 || freeShippingAllSite) ? "text-green-500 font-black" : "")}>
+                            {(shippingDiscount >= 20 || freeShippingAllSite) ? "GRÁTIS" : `R$ ${(20 - shippingDiscount).toFixed(2).replace('.', ',')}`}
                           </span>
                         </div>
                       </div>
@@ -1458,7 +1585,7 @@ export function IgniteCatalog() {
                         else if (activeCouponType === "amount") disc = productDiscount;
 
                         const prodTotal = Math.max(0, prodTotalRaw - disc);
-                        const shipTotal = Math.max(0, 20 - shippingDiscount);
+                        const shipTotal = Math.max(0, 20 - (freeShippingAllSite ? 20 : shippingDiscount));
                         const subtotal = prodTotal + shipTotal;
 
                         return (
@@ -1505,7 +1632,7 @@ export function IgniteCatalog() {
                               else if (activeCouponType === "amount") disc = productDiscount;
 
                               const subtotBase = Math.max(0, prodTotalRaw - disc);
-                              const shipping = Math.max(0, 20 - shippingDiscount);
+                              const shipping = Math.max(0, 20 - (freeShippingAllSite ? 20 : shippingDiscount));
                               const totalWithShipping = subtotBase + shipping;
 
                               if (paymentMethod === "cartao") {
@@ -1708,18 +1835,10 @@ export function IgniteCatalog() {
         )}
       </AnimatePresence>
 
-      {/* My Purchases Floating Button (for logged-in clients) */}
-      {isClient && customerData && (
-        <motion.button
-          initial={{ opacity: 0, x: -50 }}
-          animate={{ opacity: 1, x: 0 }}
-          onClick={() => setMyPurchasesOpen(true)}
-          className="fixed bottom-24 md:bottom-8 left-8 z-[60] flex items-center gap-3 bg-white/[0.02] backdrop-blur-md border border-white/10 px-5 py-3 rounded-full shadow-2xl hover:bg-white/[0.08] transition-all group"
-        >
-          <ShieldCheck className="w-5 h-5 text-brand-purple group-hover:text-white transition-colors" />
-          <span className="text-[9px] uppercase tracking-[0.2em] text-white/50 group-hover:text-white font-bold transition-colors">Minhas Compras</span>
-        </motion.button>
-      )}
+      {/* My Purchases Floating Button — TEMPORARILY HIDDEN */}
+      {/* isClient && customerData && (
+        <motion.button ... Minhas Compras ... />
+      ) */}
 
       {/* My Purchases Drawer */}
       <AnimatePresence>
@@ -2401,6 +2520,36 @@ export function IgniteCatalog() {
               viewport={{ amount: 0.3 }}
               className="min-h-[75vh] md:min-h-screen flex items-center justify-center relative overflow-hidden border-b border-white/5"
             >
+              {/* RESGATAR CUPOM MDL4 Badge */}
+              {(PROMO_CONFIG.active || freeShippingAllSite) && (
+                <div
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCouponRedeemMode(true);
+                  }}
+                  className="absolute top-4 left-4 md:top-8 md:left-8 z-30 cursor-pointer group/ship"
+                >
+                  <motion.div
+                    initial={{ opacity: 0, x: -30, scale: 0.8 }}
+                    whileInView={{ opacity: 1, x: 0, scale: 1 }}
+                    transition={{ duration: 0.6, delay: 0.3 }}
+                    whileHover={{ scale: 1.05 }}
+                    whileTap={{ scale: 0.95 }}
+                    animate={couponRedeemMode ? { scale: [1, 1.08, 1], boxShadow: ["0 4px 20px rgba(255,106,0,0.5)", "0 6px 40px rgba(255,215,0,0.8)", "0 4px 20px rgba(255,106,0,0.5)"] } : {}}
+                    className={cn(
+                      "flex items-center gap-2 md:gap-3 backdrop-blur-md px-3.5 py-2 md:px-6 md:py-3 rounded-full border transition-all duration-300",
+                      couponRedeemMode
+                        ? "bg-gradient-to-r from-[#FFD700] to-[#FF8A00] text-black shadow-[0_4px_30px_rgba(255,215,0,0.7)] border-[#FFD700]/60 group-hover/ship:shadow-[0_6px_40px_rgba(255,215,0,0.9)]"
+                        : "bg-gradient-to-r from-[#FF6A00] to-[#FF8A00] text-black shadow-[0_4px_20px_rgba(255,106,0,0.5)] border-white/30 group-hover/ship:shadow-[0_6px_30px_rgba(255,106,0,0.8)]"
+                    )}
+                  >
+                    <Truck className="w-3.5 h-3.5 md:w-5 md:h-5 text-black" />
+                    <span className="text-[11px] md:text-[13px] font-black uppercase tracking-[0.15em] md:tracking-[0.25em] text-black">
+                      {couponRedeemMode ? "👇 ESCOLHA SEU ITEM" : "🎟️ RESGATAR CUPOM MDL4"}
+                    </span>
+                  </motion.div>
+                </div>
+              )}
               {/* Background: Pod Slide Image / Video / Gradient */}
               <div className="absolute inset-0 z-0">
                 <AnimatePresence mode="wait">
@@ -2579,12 +2728,23 @@ export function IgniteCatalog() {
                               whileHover={window.innerWidth > 768 ? { y: -6, scale: 1.02 } : {}}
                               whileTap={{ scale: 0.96 }}
                               className={cn(
-                                "flex flex-col items-center p-4 md:p-5 rounded-2xl md:rounded-[2rem] backdrop-blur-sm border transition-all duration-300 shadow-lg cursor-pointer group/flavor active:scale-95",
+                                "relative flex flex-col items-center p-4 md:p-5 rounded-2xl md:rounded-[2rem] backdrop-blur-sm border transition-all duration-300 shadow-lg cursor-pointer group/flavor active:scale-95",
                                 isSelected
                                   ? "bg-brand-orange/10 border-brand-orange/40 shadow-[0_0_20px_rgba(255,106,0,0.1)]"
                                   : "bg-white/[0.01] border-white/5 hover:bg-white/[0.03]"
                               )}
                             >
+                              {/* Tiny Cupom MDL4 Badge */}
+                              {(freeShippingAllSite || PROMO_CONFIG.active) && (
+                                <div className={cn(
+                                  "absolute top-2 right-2 text-[9px] md:text-[10px] font-black uppercase px-2 py-0.5 rounded-full tracking-widest",
+                                  couponRedeemMode
+                                    ? "bg-[#FFD700]/20 text-[#FFD700] border border-[#FFD700]/40 animate-pulse"
+                                    : "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30"
+                                )}>
+                                  {couponRedeemMode ? "🎟️ SELECIONAR" : "CUPOM MDL4"}
+                                </div>
+                              )}
                               {/* Compact icon + label layout */}
                               <div className="flex items-center justify-center w-10 h-10 rounded-xl mb-3 relative overflow-hidden">
                                 <div className={cn(

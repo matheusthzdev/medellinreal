@@ -12,6 +12,7 @@ interface AuthContextType {
   isBlocked: boolean;
   isPending: boolean;
   isRejected: boolean;
+  isInactive: boolean;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -23,6 +24,7 @@ const AuthContext = createContext<AuthContextType>({
   isBlocked: false,
   isPending: false,
   isRejected: false,
+  isInactive: false,
 });
 
 // Set the master admin email here - change this to your email to gain access
@@ -99,14 +101,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribeAuth();
   }, []);
 
+  const isHasPurchasesOrPoints = !!customerData && ((customerData.loyaltyPoints && customerData.loyaltyPoints > 0) || (customerData.totalPurchases && customerData.totalPurchases > 0));
+  const effectiveCustomerType = isHasPurchasesOrPoints ? "client" : (customerData?.type || "lead");
+
+  const isInactive = !!customerData && (
+    customerData.status === "inactive" || (
+      effectiveCustomerType === "lead" && 
+      customerData.status === "active" && 
+      !!customerData.createdAt && 
+      (Date.now() - (customerData.createdAt.toMillis ? customerData.createdAt.toMillis() : new Date(customerData.createdAt as any).getTime()) > 90 * 24 * 60 * 60 * 1000)
+    )
+  );
+
   const isAdmin = user?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
-  const isClient = !!customerData && customerData.status === "active";
+  const isClient = !!customerData && customerData.status === "active" && !isInactive;
   const isBlocked = !!customerData && customerData.status === "blocked";
   const isPending = !!customerData && customerData.status === "pending";
   const isRejected = !!customerData && customerData.status === "rejected";
 
   return (
-    <AuthContext.Provider value={{ user, customerData, loading, isAdmin, isClient, isBlocked, isPending, isRejected }}>
+    <AuthContext.Provider value={{ user, customerData, loading, isAdmin, isClient, isBlocked, isPending, isRejected, isInactive }}>
       {children}
     </AuthContext.Provider>
   );

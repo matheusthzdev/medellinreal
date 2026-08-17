@@ -14,6 +14,7 @@ export interface GeneralStats {
   stickers: number;
   products: number;
   updatedAt: any;
+  freeShippingAllSite?: boolean;
 }
 
 const DOC_ID = "general_inventory";
@@ -35,6 +36,7 @@ export const subscribeToGeneralStats = (callback: (stats: GeneralStats) => void)
         bags: 257,
         stickers: 520,
         products: 342,
+        freeShippingAllSite: false,
         updatedAt: serverTimestamp()
       };
       setDoc(docRef, initialStats);
@@ -109,6 +111,30 @@ export const incrementGeneralStickers = async (amount: number) => {
 
   return await updateDoc(docRef, {
     stickers: increment(amount),
+    updatedAt: serverTimestamp()
+  });
+};
+
+/**
+ * Toggle site-wide free shipping configuration.
+ */
+export const updateFreeShippingAllSite = async (enabled: boolean) => {
+  const docRef = doc(db, COLLECTION, DOC_ID);
+  const snap = await getDoc(docRef);
+  
+  if (!snap.exists()) {
+    await setDoc(docRef, {
+      bags: 257,
+      stickers: 520,
+      products: 342,
+      freeShippingAllSite: enabled,
+      updatedAt: serverTimestamp()
+    });
+    return;
+  }
+
+  return await updateDoc(docRef, {
+    freeShippingAllSite: enabled,
     updatedAt: serverTimestamp()
   });
 };

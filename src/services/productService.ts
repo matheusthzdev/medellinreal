@@ -131,16 +131,18 @@ export const isProductInStock = (product: Product): boolean => {
     : 0;
   
   // If price is 0 or less, or only 1 real, and he said "acima de 1", we hide it.
-  // Usually "zerados" means 0. "acima de 1" means >= 2 or just > 1.
   if (priceValue <= 1) return false;
 
   // 2. STOCK CHECK
   if (product.flavorStock) {
     const totalStock = Object.values(product.flavorStock).reduce((acc, qty) => acc + qty, 0);
-    if (totalStock > 0) return true;
+    return totalStock > 0;
   }
 
-  if (product.flavorStock === undefined) return product.flavors.length > 0;
+  // If no flavorStock field exists:
+  // Database products should have stock managed, if missing assume 0.
+  if (product.createdAt) return false;
   
-  return product.flavors.some(f => isFlavorInStock(product, f));
+  // Fallback (hardcoded) products don't have createdAt, we assume they are in stock if they have flavors.
+  return product.flavors.length > 0;
 };

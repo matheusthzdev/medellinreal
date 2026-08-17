@@ -119,6 +119,22 @@ export const createOrder = async (
   console.log("DEBUG: Salvando pedido higienizado:", orderData);
 
   const docRef = await addDoc(collection(db, COLLECTION_NAME), orderData);
+
+  // Auto-upgrade customer to 'client' if they place an order
+  try {
+    const { updateCustomer, getCustomerByPhone } = await import("./userService");
+    if (customerId) {
+      await updateCustomer(customerId, { type: "client" });
+    } else if (clientInfo?.phone) {
+      const existingCustomer = await getCustomerByPhone(clientInfo.phone);
+      if (existingCustomer) {
+        await updateCustomer(existingCustomer.id, { type: "client" });
+      }
+    }
+  } catch (err) {
+    console.error("Error updating customer type to client on order creation:", err);
+  }
+
   return docRef.id;
 };
 

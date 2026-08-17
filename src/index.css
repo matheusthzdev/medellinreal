@@ -12,6 +12,7 @@
   
   --animate-glow-orange: glow-orange 2s ease-in-out infinite alternate;
   --animate-glow-purple: glow-purple 2s ease-in-out infinite alternate;
+  --animate-marquee: marquee 40s linear infinite;
 
   @keyframes glow-orange {
     from { box-shadow: 0 0 5px rgba(255, 106, 0, 0.2), 0 0 10px rgba(255, 106, 0, 0.2); }
@@ -20,6 +21,10 @@
   @keyframes glow-purple {
     from { box-shadow: 0 0 5px rgba(168, 85, 247, 0.2), 0 0 10px rgba(168, 85, 247, 0.2); }
     to { box-shadow: 0 0 10px rgba(168, 85, 247, 0.5), 0 0 20px rgba(168, 85, 247, 0.3); }
+  }
+  @keyframes marquee {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
   }
 }
 
@@ -102,4 +107,18 @@ button, a, [role="button"] {
 }
 .thin-scrollbar::-webkit-scrollbar-thumb:hover {
   background: var(--brand-orange);
+}
+
+/* Custom smooth marquee using hardware acceleration */
+.custom-marquee {
+  animation: scroll-marquee 60s linear infinite !important;
+}
+
+@keyframes scroll-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
 }

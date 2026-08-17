@@ -4,7 +4,7 @@ import { Plus, Trash2, Edit2, X, Save, LogIn, LogOut, ShieldCheck, ChevronRight,
 import { auth, signInWithGoogle, logOut, db } from "../lib/firebase";
 import { onAuthStateChanged, User } from "firebase/auth";
 import { addProduct, updateProduct, deleteProduct, subscribeToProducts, Product, updateProductPositions } from "../services/productService";
-import { addCustomer, updateCustomer, deleteCustomer, subscribeToCustomers, Customer, incrementLoyaltyPoints, getCustomerByPhone } from "../services/userService";
+import { addCustomer, updateCustomer, deleteCustomer, subscribeToCustomers, Customer, incrementLoyaltyPoints, getCustomerByPhone, subscribeToPasswordResetLogs, deletePasswordResetLog, PasswordResetLog } from "../services/userService";
 import { addInfluencer, updateInfluencer, deleteInfluencer, subscribeToInfluencers, Influencer } from "../services/influencerService";
 import { subscribeToOrders, getOrderByCode, confirmOrder, deleteOrder, createOrder, generateOrderId, Order } from "../services/orderService";
 import { cn, formatPhone } from "@/src/lib/utils";
@@ -200,6 +200,101 @@ export function AdminPanel() {
 
   const formatCurrency = (val: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val).replace(/\s/g, '');
 
+  interface ParsedAIGroup {
+    brand: string;
+    name: string;
+    cost: number;
+    sell: number;
+    flavors: Array<{ f: string; q: number }>;
+  }
+
+  const parseAiBatchText = (text: string): ParsedAIGroup[] => {
+    if (!text || !text.trim()) return [];
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    const groups: ParsedAIGroup[] = [];
+    let currentGroup: ParsedAIGroup | null = null;
+
+    for (const line of lines) {
+      const isHeader = /COMPRA/i.test(line) || (/VENDA/i.test(line) && /R\$/i.test(line)) || (/^\*[^*]+\*/.test(line) && /\d+/.test(line));
+
+      if (isHeader) {
+        if (currentGroup && currentGroup.flavors.length > 0) {
+          groups.push(currentGroup);
+        }
+
+        let cost = 0;
+        const costMatch = line.match(/(?:VALOR\s+DE\s+)?COMPRA\s*(?:\(?\s*R?\$?\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\)?)/i) 
+                       || line.match(/COMPRA[:\s]+(?:R\$\s*)?([0-9]+(?:[.,][0-9]{1,2})?)/i)
+                       || line.match(/\(\s*R?\$?\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\)/i);
+        if (costMatch) {
+          cost = parseFloat(costMatch[1].replace(',', '.'));
+        }
+
+        let sell = 0;
+        const sellMatch = line.match(/(?:VALOR\s+DE\s+)?VENDA\s*(?:\(?\s*R?\$?\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*(?:R\$)?\s*\)?)/i)
+                       || line.match(/VENDA[:\s]+(?:R\$\s*)?([0-9]+(?:[.,][0-9]{1,2})?)/i)
+                       || line.match(/([0-9]+(?:[.,][0-9]{1,2})?)\s*R\$/i);
+        if (sellMatch) {
+          sell = parseFloat(sellMatch[1].replace(',', '.'));
+        }
+
+        let rawName = line;
+        const asteriskMatch = line.match(/^\*([^*]+)/);
+        if (asteriskMatch) {
+          rawName = asteriskMatch[1];
+        }
+        rawName = rawName.replace(/VALOR\s+DE\s+COMPRA.*/i, '')
+                         .replace(/COMPRA.*/i, '')
+                         .replace(/VALOR\s+DE\s+VENDA.*/i, '')
+                         .replace(/VENDA.*/i, '')
+                         .replace(/\*+/g, '')
+                         .trim();
+
+        if (!rawName) {
+          rawName = line.split(/VALOR|COMPRA|VENDA/i)[0].replace(/\*+/g, '').trim();
+        }
+
+        const upperName = rawName.toUpperCase();
+        let brand = "OUTROS";
+        if (upperName.includes("IGNITE")) brand = "IGNITE";
+        else if (upperName.includes("ELFBAR") || upperName.includes("ELF BAR")) brand = "ELFBAR";
+        else if (upperName.includes("OXBAR") || upperName.includes("OX BAR")) brand = "OXBAR";
+        else if (upperName.includes("LOST MARY")) brand = "LOST MARY";
+        else if (upperName.includes("ZOMO")) brand = "ZOMO";
+        else if (upperName.includes("VAPORESSO")) brand = "VAPORESSO";
+        else if (upperName.includes("GEEKBAR") || upperName.includes("GEEK BAR")) brand = "GEEKBAR";
+        else if (upperName.includes("POD")) brand = "POD";
+        else {
+          const firstWord = rawName.split(' ')[0];
+          if (firstWord) brand = firstWord.toUpperCase();
+        }
+
+        currentGroup = {
+          brand,
+          name: rawName,
+          cost,
+          sell,
+          flavors: []
+        };
+      } else if (currentGroup) {
+        const flavorMatch = line.match(/^[-*•]?\s*(\d+)\s*[xX\-•*]?\s*(.+?)[.\s]*$/);
+        if (flavorMatch) {
+          const qty = parseInt(flavorMatch[1], 10);
+          let flavorName = flavorMatch[2].trim().replace(/\.+$/, '').trim();
+          if (qty > 0 && flavorName) {
+            currentGroup.flavors.push({ f: flavorName, q: qty });
+          }
+        }
+      }
+    }
+
+    if (currentGroup && currentGroup.flavors.length > 0) {
+      groups.push(currentGroup);
+    }
+
+    return groups;
+  };
+
   const renderHistoryList = (history: any[]) => (
     <div className="mt-8 space-y-3 py-4 border-t border-white/10 max-h-[250px] overflow-y-auto pr-2 custom-scrollbar animate-in fade-in slide-in-from-top-4 duration-500">
       <h5 className="text-[8px] uppercase tracking-[0.4em] text-white/20 font-black mb-4 flex items-center gap-2">
@@ -262,6 +357,7 @@ export function AdminPanel() {
     totalCost: 0
   });
   const [batchUnitPrice, setBatchUnitPrice] = useState<number>(0);
+  const [aiBatchText, setAiBatchText] = useState<string>("");
   const [batchItems, setBatchItems] = useState<Array<{
     productId: string;
     productName: string;
@@ -368,6 +464,78 @@ export function AdminPanel() {
     referredByType: "customer",
   });
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [passwordResetLogs, setPasswordResetLogs] = useState<PasswordResetLog[]>([]);
+
+  useEffect(() => {
+    const unsub = subscribeToPasswordResetLogs(setPasswordResetLogs);
+    return () => unsub();
+  }, []);
+
+  const formatResetLogDate = (dateVal: any) => {
+    if (!dateVal) return "";
+    let d: Date;
+    if (typeof dateVal?.toDate === 'function') {
+      d = dateVal.toDate();
+    } else if (dateVal instanceof Date) {
+      d = dateVal;
+    } else if (typeof dateVal === 'number') {
+      d = new Date(dateVal);
+    } else {
+      d = new Date(dateVal);
+    }
+    if (isNaN(d.getTime())) return "";
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const year = String(d.getFullYear()).slice(-2);
+    const hours = String(d.getHours()).padStart(2, '0');
+    const mins = String(d.getMinutes()).padStart(2, '0');
+    return `${day}/${month}/${year}, ${hours}:${mins}`;
+  };
+
+  const effectiveResetLogs = (() => {
+    const list: Array<{ id: string; customerId?: string; customerName: string; phone: string; resetAt: any; isFromCustomerDoc?: boolean; seen?: boolean }> = passwordResetLogs.map(l => ({
+      id: l.id,
+      customerId: l.customerId,
+      customerName: l.customerName || "Cliente",
+      phone: l.phone || "",
+      resetAt: l.resetAt,
+      isFromCustomerDoc: false,
+      seen: l.seen
+    }));
+
+    customers.forEach(c => {
+      if (c.lastPasswordResetAt) {
+        const cleanPhone = (c.phone || "").replace(/\D/g, "");
+        const exists = list.some(l => (l.customerId && l.customerId === c.id) || (cleanPhone && l.phone.replace(/\D/g, "") === cleanPhone));
+        if (!exists) {
+          list.push({
+            id: `cust_${c.id}`,
+            customerId: c.id,
+            customerName: c.name || "Cliente",
+            phone: c.phone || "",
+            resetAt: c.lastPasswordResetAt,
+            isFromCustomerDoc: true,
+            seen: c.passwordResetSeen
+          });
+        }
+      }
+    });
+
+    list.sort((a, b) => {
+      const getMillis = (item: any) => {
+        if (!item?.resetAt) return 0;
+        if (typeof item.resetAt?.toMillis === 'function') return item.resetAt.toMillis();
+        if (item.resetAt instanceof Date) return item.resetAt.getTime();
+        const p = new Date(item.resetAt).getTime();
+        return isNaN(p) ? 0 : p;
+      };
+      return getMillis(b) - getMillis(a);
+    });
+
+    return list;
+  })();
+  const [customerFilterMode, setCustomerFilterMode] = useState<"all" | "active" | "inactive">("all");
+  const [customerSearch, setCustomerSearch] = useState("");
   const [influencers, setInfluencers] = useState<Influencer[]>([]);
   const [influencerFormData, setInfluencerFormData] = useState<Omit<Influencer, "id" | "createdAt" | "updatedAt">>({
     name: "",
@@ -1817,11 +1985,20 @@ export function AdminPanel() {
               <button
                 onClick={() => { setActiveTab("requests"); resetForm(); }}
                 className={cn(
-                  "px-6 py-3 rounded-xl text-[10px] uppercase tracking-widest font-black transition-all duration-500",
+                  "px-6 py-3 rounded-xl text-[10px] uppercase tracking-widest font-black transition-all duration-500 flex items-center gap-2",
                   activeTab === "requests" ? "bg-white text-black shadow-xl" : "text-white/30 hover:text-white"
                 )}
               >
                 Solicitações
+                {(customers.filter(c => c?.status === "pending").length +
+                  customers.filter(c => !!(c as any)?.passwordResetPending).length +
+                  customers.filter(c => !!(c as any)?.reactivationRequested).length) > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 bg-brand-orange text-white text-[8px] font-black rounded-full shadow-sm">
+                      {customers.filter(c => c?.status === "pending").length +
+                        customers.filter(c => !!(c as any)?.passwordResetPending).length +
+                        customers.filter(c => !!(c as any)?.reactivationRequested).length}
+                    </span>
+                  )}
               </button>
               <button
                 onClick={() => { setActiveTab("products"); resetForm(); }}
@@ -2365,6 +2542,99 @@ export function AdminPanel() {
               </>
             )}
 
+            {/* REACTIVATION REQUESTS GRID */}
+            {customers.filter(c => !!(c as any)?.reactivationRequested).length > 0 && (
+              <>
+                <div className="mb-6">
+                  <p className="text-[10px] uppercase tracking-[0.5em] font-black text-amber-400 flex items-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    Solicitações de Reativação de Conta ({customers.filter(c => !!(c as any)?.reactivationRequested).length})
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
+                  {customers.filter(c => !!(c as any)?.reactivationRequested).map((request) => (
+                    <motion.div
+                      key={request.id + "_reactivation"}
+                      layout
+                      className="bg-[#0c0c0c] border border-amber-500/30 p-10 rounded-[3rem] group relative overflow-hidden flex flex-col min-h-[300px]"
+                    >
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/5 rounded-full blur-[60px]" />
+                      <div className="absolute top-8 right-8 flex gap-3 z-10">
+                        <button
+                          onClick={async () => {
+                            if (window.confirm(`Reativar a conta de ${request.name}?`)) {
+                              await updateCustomer(request.id, {
+                                status: "active",
+                                reactivationRequested: false,
+                                createdAt: Timestamp.now()
+                              });
+                            }
+                          }}
+                          className="p-3 bg-green-500 text-white rounded-2xl hover:bg-green-400 transition-all shadow-[0_0_20px_rgba(34,197,94,0.3)] hover:scale-110 active:scale-95"
+                          title="Ativar Conta"
+                        >
+                          <Check className="w-5 h-5 font-black" />
+                        </button>
+                        <button
+                          onClick={async () => {
+                            if (window.confirm(`Não ativar / recusar a reativação de ${request.name}?`)) {
+                              await updateCustomer(request.id, {
+                                reactivationRequested: false
+                              });
+                            }
+                          }}
+                          className="p-3 bg-white/5 border border-white/10 text-white/40 rounded-2xl hover:bg-red-500 hover:text-white transition-all hover:scale-110 active:scale-95"
+                          title="Não Ativar"
+                        >
+                          <X className="w-5 h-5 font-black" />
+                        </button>
+                      </div>
+
+                      <div className="flex-1">
+                        <div className="flex items-center gap-4 mb-6">
+                          <div className="w-12 h-12 bg-amber-500/10 rounded-2xl flex items-center justify-center border border-amber-500/20">
+                            <Clock className="w-6 h-6 text-amber-400" />
+                          </div>
+                          <p className="text-[10px] uppercase tracking-[0.5em] text-amber-400 font-black">Conta Inativa</p>
+                        </div>
+
+                        <h3 className="text-3xl font-extrabold uppercase tracking-tighter leading-[0.9] mb-4 pr-24">
+                          {request.name}
+                        </h3>
+
+                        <div className="flex flex-wrap gap-2 mb-6">
+                          {request.username && <span className="text-amber-400 text-[10px] font-black bg-amber-500/10 px-3 py-1 rounded-lg border border-amber-500/20 uppercase tracking-widest">{request.username?.startsWith('@') ? request.username : `@${request.username}`}</span>}
+                          {request.instagram && <span className="text-brand-purple text-[10px] font-black bg-brand-purple/10 px-3 py-1 rounded-lg border border-brand-purple/20 uppercase tracking-widest">{request.instagram?.startsWith('@') ? request.instagram : `@${request.instagram}`}</span>}
+                          {request.phone && <p className="text-white/40 text-[10px] font-mono italic flex items-center">{formatPhone(request.phone)}</p>}
+                        </div>
+                      </div>
+
+                      <div className="mt-6 pt-6 border-t border-white/5 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <div className="w-2 h-2 bg-amber-400 rounded-full animate-ping" />
+                          <span className="text-[10px] uppercase tracking-[0.3em] font-black text-amber-400">Solicitação de Reativação</span>
+                        </div>
+                        {request.phone && (
+                          <button
+                            onClick={() => {
+                              const cleanPhone = request.phone?.replace(/\D/g, '') || '';
+                              const targetPhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
+                              const msg = `Olá ${request.name}! Sua conta na Medellin Real foi reativada com sucesso. Você já pode fazer login e acessar o catálogo!`;
+                              window.open(`https://wa.me/${targetPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+                            }}
+                            className="p-2 bg-green-500/10 hover:bg-green-500/20 text-green-400 rounded-xl transition-all flex items-center gap-1.5 text-[8px] uppercase tracking-widest font-black"
+                            title="Avisar no WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" /> WhatsApp
+                          </button>
+                        )}
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              </>
+            )}
+
             {/* PENDING REQUESTS GRID */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
               {customers.filter(c => c.status === "pending").map((request) => (
@@ -2462,10 +2732,169 @@ export function AdminPanel() {
                   </div>
                 </motion.div>
               ))}
-              {customers.filter(c => c.status === "pending").length === 0 && customers.filter(c => (c as any).passwordResetPending === true).length === 0 && (
-                <div className="col-span-full py-40 text-center bg-white/[0.01] rounded-[4rem] border border-dashed border-white/5">
-                  <ShieldCheck className="w-20 h-20 text-white/5 mx-auto mb-8" />
-                  <p className="text-white/20 uppercase tracking-[0.6em] text-[11px] font-black">Nenhuma solicitação pendente no momento</p>
+
+              {effectiveResetLogs.filter(l => !l.seen).map((log) => (
+                <motion.div
+                  key={`reset-${log.id}`}
+                  layout
+                  className="bg-[#0c0c0c] border border-brand-purple/20 p-10 rounded-[3rem] group relative overflow-hidden flex flex-col min-h-[400px]"
+                >
+                  <div className="absolute top-0 right-0 w-32 h-32 bg-brand-purple/5 rounded-full blur-[60px]" />
+                  <div className="absolute top-8 right-8 flex gap-3 z-10">
+                    <button
+                      onClick={async () => {
+                        if (log.isFromCustomerDoc) {
+                          const custId = log.id.replace('cust_', '');
+                          await updateCustomer(custId, { passwordResetSeen: true } as any);
+                        } else {
+                          const { doc, updateDoc } = await import("firebase/firestore");
+                          await updateDoc(doc(db, "passwordResetLogs", log.id), { seen: true });
+                        }
+                      }}
+                      className="p-3 bg-brand-purple text-white rounded-2xl hover:bg-brand-purple/80 transition-all shadow-[0_0_20px_rgba(147,51,234,0.3)] hover:scale-110 active:scale-95"
+                      title="Marcar como Visto"
+                    >
+                      <Check className="w-5 h-5 font-black" />
+                    </button>
+                    <button
+                      onClick={async () => {
+                        if (window.confirm(`Excluir DEFINITIVAMENTE o registro de redefinição de senha de ${log.customerName}?`)) {
+                          if (log.isFromCustomerDoc) {
+                            const custId = log.id.replace('cust_', '');
+                            await updateCustomer(custId, { lastPasswordResetAt: null as any });
+                          } else {
+                            await deletePasswordResetLog(log.id);
+                          }
+                        }
+                      }}
+                      className="p-3 bg-white/5 border border-white/10 text-white/40 rounded-2xl hover:bg-red-500 hover:text-white transition-all hover:scale-110 active:scale-95"
+                      title="Excluir Registro"
+                    >
+                      <XCircle className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  <div className="flex-1">
+                    <div className="flex items-center gap-4 mb-6">
+                      <div className="w-12 h-12 bg-brand-purple/10 rounded-2xl flex items-center justify-center border border-brand-purple/20">
+                        <Key className="w-6 h-6 text-brand-purple" />
+                      </div>
+                      <p className="text-[10px] uppercase tracking-[0.5em] text-brand-purple font-black">Senha Redefinida</p>
+                    </div>
+
+                    <h3 className="text-4xl font-extrabold uppercase tracking-tighter leading-[0.9] mb-4 pr-24">
+                      {log.customerName}
+                    </h3>
+                    <div className="mb-10">
+                      <div className="flex flex-wrap gap-2">
+                        {log.phone && <p className="text-white/40 text-[10px] font-mono italic flex items-center">{formatPhone(log.phone)}</p>}
+                      </div>
+                    </div>
+
+                    <div className="w-full h-px bg-white/5 mb-8" />
+
+                    <div className="p-6 bg-white/[0.03] rounded-[2rem] border border-white/5">
+                      <p className="text-[8px] uppercase tracking-[0.4em] font-black text-white/20 mb-1">Data / Hora</p>
+                      <p className="text-[10px] text-white/40 uppercase tracking-widest font-black italic">{formatResetLogDate(log.resetAt)}</p>
+                    </div>
+                  </div>
+
+                  <div className="mt-10 pt-8 border-t border-white/5 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-2 h-2 bg-brand-purple rounded-full animate-ping" />
+                      <span className="text-[10px] uppercase tracking-[0.3em] font-black text-brand-purple">Aguardando Ciência</span>
+                    </div>
+                  </div>
+                </motion.div>
+              ))}
+
+              {customers.filter(c => c.status === "pending").length === 0 &&
+                customers.filter(c => (c as any).passwordResetPending === true).length === 0 &&
+                customers.filter(c => !!(c as any)?.reactivationRequested).length === 0 &&
+                effectiveResetLogs.filter(l => !l.seen).length === 0 && (
+                  <div className="col-span-full py-40 text-center bg-white/[0.01] rounded-[4rem] border border-dashed border-white/5">
+                    <ShieldCheck className="w-20 h-20 text-white/5 mx-auto mb-8" />
+                    <p className="text-white/20 uppercase tracking-[0.6em] text-[11px] font-black">Nenhuma solicitação pendente no momento</p>
+                  </div>
+                )}
+            </div>
+
+            {/* HISTÓRICO DE REDEFINIÇÕES DE SENHA */}
+            <div className="mt-14 pt-10 border-t border-white/5 space-y-6">
+              <div className="flex items-center gap-3.5">
+                <div className="w-9 h-9 rounded-2xl bg-brand-orange/10 border border-brand-orange/20 flex items-center justify-center text-brand-orange shadow-[0_0_20px_rgba(249,115,22,0.15)] flex-shrink-0">
+                  <Key className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs md:text-sm font-black uppercase tracking-[0.2em] text-white">
+                    Histórico de Redefinições de Senha
+                  </h3>
+                  <p className="text-[8px] md:text-[9px] uppercase tracking-[0.2em] text-white/30 font-bold mt-0.5">
+                    Registro informativo quando um cliente redefine sua senha — nenhuma ação manual necessária
+                  </p>
+                </div>
+              </div>
+
+              {effectiveResetLogs.filter(l => l.seen).length > 0 ? (
+                <div className="space-y-3">
+                  {effectiveResetLogs.filter(l => l.seen).map((log) => (
+                    <div
+                      key={log.id}
+                      className="bg-[#090909] border border-white/[0.05] hover:border-white/[0.12] rounded-2xl px-6 py-4 flex items-center justify-between transition-all duration-200 group relative"
+                    >
+                      {/* Lado Esquerdo: Ícone Chave + Nome + Telefone */}
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-white/[0.02] border border-white/[0.06] flex items-center justify-center text-white/30 group-hover:text-brand-orange group-hover:border-brand-orange/20 transition-all flex-shrink-0">
+                          <Key className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-white tracking-wide truncate">
+                            {log.customerName}
+                          </p>
+                          <p className="text-[11px] text-white/40 font-mono tracking-wider mt-0.5">
+                            {formatPhone(log.phone)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Lado Direito: Data/Hora + Tag SENHA REDEFINIDA */}
+                      <div className="flex items-center gap-4 flex-shrink-0">
+                        <div className="text-right">
+                          <p className="text-[11px] font-mono text-white/40 tracking-wider">
+                            {formatResetLogDate(log.resetAt)}
+                          </p>
+                          <p className="text-[9px] font-black text-brand-orange uppercase tracking-[0.2em] mt-0.5">
+                            Confirmado
+                          </p>
+                        </div>
+
+                        <button
+                          onClick={async (e) => {
+                            e.stopPropagation();
+                            if (window.confirm(`Remover definitivamente o registro de histórico de redefinição de ${log.customerName}?`)) {
+                              if (log.isFromCustomerDoc) {
+                                const custId = log.id.replace('cust_', '');
+                                await updateCustomer(custId, { lastPasswordResetAt: null as any });
+                              } else {
+                                await deletePasswordResetLog(log.id);
+                              }
+                            }
+                          }}
+                          className="p-2 bg-white/5 hover:bg-red-500 rounded-lg text-white/20 hover:text-white transition-all opacity-0 group-hover:opacity-100"
+                          title="Excluir Histórico"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="py-12 text-center bg-white/[0.01] rounded-2xl border border-dashed border-white/5">
+                  <Key className="w-8 h-8 text-white/10 mx-auto mb-3" />
+                  <p className="text-white/20 uppercase tracking-[0.4em] text-[10px] font-black">
+                    Nenhuma redefinição de senha registrada no momento
+                  </p>
                 </div>
               )}
             </div>
@@ -2473,171 +2902,297 @@ export function AdminPanel() {
         )}
 
 
-        {activeTab === "customers" && (
-          <div className="space-y-8">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white/[0.02] border border-white/5 p-10 rounded-[3rem] shadow-2xl relative overflow-hidden backdrop-blur-md">
-              <div className="relative z-10">
-                <h3 className="text-3xl font-black uppercase tracking-[0.3em] text-white">Controle de Membros</h3>
-                <p className="text-[10px] uppercase tracking-widest text-brand-orange font-bold mt-2">
-                  {customers.filter(c => c.status !== "pending").length} Clientes Cadastrados
-                </p>
+        {activeTab === "customers" && (() => {
+          const validCustomers = customers.filter(c => c.status !== "pending");
+
+          const getEffectiveCustomerType = (c: Customer) => {
+            if (c.type === "client") return "client";
+            const hasPoints = (c.loyaltyPoints && c.loyaltyPoints > 0) || (c.totalPurchases && c.totalPurchases > 0);
+            const hasOrders = orders.some(o => (o.clientInfo?.phone && o.clientInfo.phone === c.phone) || o.customerId === c.id);
+            if (hasPoints || hasOrders) return "client";
+            return c.type || "lead";
+          };
+
+          const isCustomerInactive = (c: Customer) => {
+            if (c.status === "inactive") return true;
+            const effectiveType = getEffectiveCustomerType(c);
+            if (effectiveType === "lead" && c.status === "active" && c.createdAt) {
+              const time = c.createdAt.toMillis ? c.createdAt.toMillis() : new Date(c.createdAt as any).getTime();
+              return (Date.now() - time) > 90 * 24 * 60 * 60 * 1000;
+            }
+            return false;
+          };
+
+          const activeCount = validCustomers.filter(c => !isCustomerInactive(c) && c.status === "active").length;
+          const inactiveCount = validCustomers.filter(c => isCustomerInactive(c) || c.status === "inactive").length;
+          const totalCount = validCustomers.length;
+
+          const filtered = validCustomers
+            .filter(c => {
+              if (customerFilterMode === "active") {
+                return !isCustomerInactive(c) && c.status === "active";
+              }
+              if (customerFilterMode === "inactive") {
+                return isCustomerInactive(c) || c.status === "inactive";
+              }
+              return true;
+            })
+            .filter(c => {
+              if (!customerSearch) return true;
+              const searchLower = customerSearch.toLowerCase();
+              return (
+                (c.name && c.name.toLowerCase().includes(searchLower)) ||
+                (c.username && c.username.toLowerCase().includes(searchLower)) ||
+                (c.instagram && c.instagram.toLowerCase().includes(searchLower)) ||
+                (c.phone && c.phone.includes(searchLower))
+              );
+            });
+
+          return (
+            <div className="space-y-8">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 bg-white/[0.02] border border-white/5 p-10 rounded-[3rem] shadow-2xl relative overflow-hidden backdrop-blur-md">
+                <div className="relative z-10">
+                  <h3 className="text-3xl font-black uppercase tracking-[0.3em] text-white">Controle de Membros</h3>
+                  <div className="flex flex-wrap items-center gap-2.5 mt-3">
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-brand-orange/10 border border-brand-orange/20 text-brand-orange shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-brand-orange" />
+                      {totalCount} Usuários totais
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      {activeCount} Usuários ativos
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-500/10 border border-rose-500/20 text-rose-400 shadow-sm">
+                      <span className="w-2 h-2 rounded-full bg-rose-400" />
+                      {inactiveCount} Usuários invativos
+                    </span>
+                  </div>
+                </div>
+                <div className="relative z-10 flex flex-col sm:flex-row items-stretch sm:items-center gap-4 w-full md:w-auto">
+                  {/* Filter buttons */}
+                  <div className="flex bg-white/[0.03] border border-white/5 p-1 rounded-2xl">
+                    {(["all", "active", "inactive"] as const).map((mode) => {
+                      const count = mode === "all" ? totalCount : mode === "active" ? activeCount : inactiveCount;
+                      const label = mode === "all" ? "Todos" : mode === "active" ? "Ativos" : "Inativos";
+                      return (
+                        <button
+                          key={mode}
+                          onClick={() => setCustomerFilterMode(mode)}
+                          className={cn(
+                            "px-4 py-2 rounded-xl text-[9px] uppercase tracking-widest font-black transition-all flex items-center gap-2",
+                            customerFilterMode === mode
+                              ? "bg-white text-black shadow-lg"
+                              : "text-white/40 hover:text-white"
+                          )}
+                        >
+                          <span>{label}</span>
+                          <span className={cn(
+                            "px-1.5 py-0.5 rounded-md text-[8px] font-bold transition-colors",
+                            customerFilterMode === mode ? "bg-black/10 text-black" : "bg-white/10 text-white/60"
+                          )}>
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="relative w-full sm:w-64">
+                    <Search className="absolute left-5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
+                    <input
+                      type="text"
+                      value={customerSearch}
+                      onChange={(e) => setCustomerSearch(e.target.value)}
+                      placeholder="Pesquisar por nome ou instagram..."
+                      className="w-full bg-white/[0.03] border border-white/10 rounded-2xl pl-12 pr-5 py-3 text-xs text-white placeholder-white/30 focus:border-brand-orange focus:outline-none transition-colors"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                {filtered.length === 0 ? (
+                  <div className="col-span-full py-20 text-center bg-white/[0.01] rounded-[4rem] border border-dashed border-white/5">
+                    <p className="text-white/20 uppercase tracking-[0.5em] text-[10px] font-black">Nenhum cliente encontrado</p>
+                  </div>
+                ) : (
+                  filtered.map((customer) => {
+                    const customerOrders = orders.filter(o => o.clientInfo.phone === customer.phone && customer.phone);
+                    const loyaltyPoints = Math.max(0, customer.loyaltyPoints || 0);
+                    const loyaltyProgress = loyaltyPoints % 10;
+                    const effectiveType = getEffectiveCustomerType(customer);
+                    const isInactive = isCustomerInactive(customer);
+                    const displayStatus = isInactive ? "inactive" : customer.status;
+                    return (
+                      <motion.div
+                        key={customer.id}
+                        layout
+                        className="bg-[#0c0c0c] border border-white/[0.05] p-10 rounded-[3rem] group relative overflow-hidden flex flex-col min-h-[350px]"
+                      >
+                        {/* Background Glitch Accent */}
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-brand-orange/5 rounded-full blur-[60px] group-hover:bg-brand-orange/10 transition-all duration-700" />
+
+                        {/* Actions */}
+                        <div className="absolute top-8 right-8 flex gap-3 opacity-0 group-hover:opacity-100 transition-all duration-500 z-10">
+                          <button onClick={() => {
+                            setExternalPurchaseData({
+                              customerId: customer.id,
+                              productId: "",
+                              flavor: "",
+                              quantity: 1,
+                              purchaseDate: new Date().toISOString().split('T')[0],
+                            });
+                            setIsExternalPurchaseModalOpen(true);
+                          }} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-green-500 hover:text-white transition-all" title="Registrar Compra Externa / Adicionar Tokens">
+                            <Plus className="w-5 h-5" />
+                          </button>
+                          <button onClick={() => setSelectedCustomerProfile(customer)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-brand-purple hover:text-white transition-all" title="Ver Cartão Fidelidade">
+                            <Star className="w-5 h-5" />
+                          </button>
+                          <button onClick={() => startEditCustomer(customer)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-brand-orange hover:text-white transition-all">
+                            <Edit2 className="w-5 h-5" />
+                          </button>
+                          <button
+                            onClick={() => updateCustomer(customer.id, { type: customer.type === 'lead' ? 'client' : 'lead' })}
+                            className={cn(
+                              "p-3 border rounded-2xl transition-all",
+                              customer.type === 'lead' ? "bg-brand-purple/10 border-brand-purple text-brand-purple hover:bg-brand-purple hover:text-white" : "bg-green-500/10 border-green-500 text-green-500 hover:bg-green-500 hover:text-white"
+                            )}
+                            title={customer.type === 'lead' ? "Mudar para CLIENTE" : "Mudar para LEAD"}
+                          >
+                            {customer.type === 'lead' ? <UserCircle className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
+                          </button>
+                          <button onClick={() => handleDeleteCustomer(customer.id)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-red-500 hover:text-white transition-all">
+                            <Trash2 className="w-5 h-5" />
+                          </button>
+                        </div>
+
+                        <div className="flex-1">
+                          <div className="flex items-center gap-3 mb-6">
+                            <p className="text-[10px] uppercase tracking-[0.5em] text-white/20 font-black">Membership Card</p>
+                            {customer.type && (
+                              <span className={cn(
+                                "text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border",
+                                customer.type === 'lead' ? "bg-brand-purple/10 text-brand-purple border-brand-purple/20" : "bg-green-500/10 text-green-500 border-green-500/20"
+                              )}>
+                                {customer.type}
+                              </span>
+                            )}
+                          </div>
+                          <h3 className="text-4xl font-black uppercase tracking-tighter leading-[0.9] mb-8 pr-12 group-hover:text-brand-orange transition-colors">
+                            {customer.name}
+                          </h3>
+
+                          {/* Loyalty Bar */}
+                          <div className="mb-6">
+                            <div className="flex items-center justify-between mb-2">
+                              <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Cartão Fidelidade</p>
+                              <span className="text-[10px] font-black text-brand-orange">{String(loyaltyPoints).padStart(2, '0')}/10 Tokens</span>
+                            </div>
+                            <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-brand-orange to-brand-purple rounded-full transition-all duration-700"
+                                style={{ width: `${(loyaltyProgress / 10) * 100}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="w-full h-px bg-white/5 mb-8" />
+
+                          <div className="space-y-6">
+                            {customer.username && (
+                              <div className="flex flex-col gap-1">
+                                <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Username / Instagram</p>
+                                <div className="flex items-center gap-2">
+                                  <p className="text-[11px] font-black tracking-widest text-brand-orange uppercase">{customer.username?.startsWith('@') ? customer.username : `@${customer.username}`}</p>
+                                  {customer.instagram && <p className="text-[11px] font-black tracking-widest text-brand-purple uppercase">/ {customer.instagram}</p>}
+                                </div>
+                              </div>
+                            )}
+
+                            {customer.phone && (
+                              <div className="flex flex-col gap-1">
+                                <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">WhatsApp</p>
+                                <p className="text-[11px] font-black tracking-widest text-white uppercase">{formatPhone(customer.phone)}</p>
+                              </div>
+                            )}
+
+                            {customer.referredByName && (
+                              <div className="flex flex-col gap-1">
+                                <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Referrered By</p>
+                                <p className="text-[11px] font-black tracking-widest text-white/40 decoration-brand-orange/30 underline-offset-4">
+                                  {customer.referredByName} {customer.referredBy ? `(${customer.referredBy === 'admin_key' ? 'MedellinReal' : (customer.referredBy.startsWith('@') ? customer.referredBy : `@${customer.referredBy}`)})` : ''}
+                                </p>
+                              </div>
+                            )}
+
+                            {customer.status === 'active' && customer.phone && (
+                              <div className="space-y-3 group/link">
+                                <p className="text-[8px] uppercase tracking-[0.4em] text-white/20 font-black">Affiliate Link</p>
+                                <div className="relative">
+                                  <input
+                                    type="text"
+                                    readOnly
+                                    value={`${window.location.origin}/?ref=${customer.username || customer.phone}`}
+                                    className="w-full bg-white/[0.03] border border-white/5 rounded-2xl px-4 py-3.5 text-[10px] font-mono text-white/40 focus:outline-none focus:border-brand-orange/30 transition-all cursor-pointer hover:bg-white/[0.05]"
+                                    onClick={(e) => {
+                                      const target = e.target as HTMLInputElement;
+                                      target.select();
+                                      navigator.clipboard.writeText(target.value);
+                                      alert("Link de Afiliado copiado com sucesso!");
+                                    }}
+                                  />
+                                  <div className="absolute right-4 top-1/2 -translate-y-1/2 text-white/10 group-hover/link:text-brand-orange transition-colors">
+                                    <Link2 className="w-4 h-4" />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-10 flex items-center justify-between flex-wrap gap-2">
+                          <div className="flex items-center gap-2">
+                            <div className={cn(
+                              "flex items-center gap-3 px-6 py-2.5 rounded-2xl border font-black uppercase tracking-[0.2em] text-[10px]",
+                              displayStatus === "active" ? "bg-green-500/10 text-green-500 border-green-500/20" :
+                                displayStatus === "blocked" ? "bg-red-500/10 text-red-500 border-red-500/20" :
+                                  "bg-yellow-500/10 text-yellow-500 border-yellow-500/20"
+                            )}>
+                              <div className={cn("w-1.5 h-1.5 rounded-full", displayStatus === "active" ? "bg-green-500 animate-pulse" : "bg-current")} />
+                              {displayStatus === "active" ? "Ativo" : displayStatus === "inactive" ? "Inativo" : displayStatus}
+                            </div>
+                            {customer.reactivationRequested && (
+                              <button
+                                onClick={async () => {
+                                  if (window.confirm(`Reativar conta de ${customer.name}?`)) {
+                                    await updateCustomer(customer.id, {
+                                      status: "active",
+                                      reactivationRequested: false,
+                                      createdAt: Timestamp.now()
+                                    });
+                                  }
+                                }}
+                                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-400 text-[8px] uppercase tracking-widest font-black hover:bg-amber-500 hover:text-black transition-all"
+                                title="Aprovar Reativação"
+                              >
+                                <Clock className="w-3 h-3 animate-pulse" /> Reativar
+                              </button>
+                            )}
+                          </div>
+
+                          {customerOrders.length > 0 && (
+                            <span className="text-[9px] font-black text-white/20 uppercase tracking-widest">{String(customerOrders.length).padStart(2, '0')} pedido{customerOrders.length !== 1 ? 's' : ''}</span>
+                          )}
+                        </div>
+                      </motion.div>
+                    );
+                  })
+                )}
               </div>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-              {customers.filter(c => c.status !== "pending").map((customer) => {
-                const customerOrders = orders.filter(o => o.clientInfo.phone === customer.phone && customer.phone);
-                const loyaltyPoints = Math.max(0, customer.loyaltyPoints || 0);
-                const loyaltyProgress = loyaltyPoints % 10;
-                return (
-                  <motion.div
-                    key={customer.id}
-                    layout
-                    className="bg-[#0c0c0c] border border-white/[0.05] p-10 rounded-[3rem] group relative overflow-hidden flex flex-col min-h-[350px]"
-                  >
-                    {/* Background Glitch Accent */}
-                    <div className="absolute top-0 right-0 w-32 h-32 bg-brand-orange/5 rounded-full blur-[60px] group-hover:bg-brand-orange/10 transition-all duration-700" />
-
-                    {/* Actions */}
-                    <div className="absolute top-8 right-8 flex gap-3 opacity-0 group-hover:opacity-100 transition-all duration-500 z-10">
-                      <button onClick={() => {
-                        setExternalPurchaseData({
-                          customerId: customer.id,
-                          productId: "",
-                          flavor: "",
-                          quantity: 1,
-                          purchaseDate: new Date().toISOString().split('T')[0],
-                        });
-                        setIsExternalPurchaseModalOpen(true);
-                      }} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-green-500 hover:text-white transition-all" title="Registrar Compra Externa / Adicionar Tokens">
-                        <Plus className="w-5 h-5" />
-                      </button>
-                      <button onClick={() => setSelectedCustomerProfile(customer)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-brand-purple hover:text-white transition-all" title="Ver Cartão Fidelidade">
-                        <Star className="w-5 h-5" />
-                      </button>
-                      <button onClick={() => startEditCustomer(customer)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-brand-orange hover:text-white transition-all">
-                        <Edit2 className="w-5 h-5" />
-                      </button>
-                      <button
-                        onClick={() => updateCustomer(customer.id, { type: customer.type === 'lead' ? 'client' : 'lead' })}
-                        className={cn(
-                          "p-3 border rounded-2xl transition-all",
-                          customer.type === 'lead' ? "bg-brand-purple/10 border-brand-purple text-brand-purple hover:bg-brand-purple hover:text-white" : "bg-green-500/10 border-green-500 text-green-500 hover:bg-green-500 hover:text-white"
-                        )}
-                        title={customer.type === 'lead' ? "Mudar para CLIENTE" : "Mudar para LEAD"}
-                      >
-                        {customer.type === 'lead' ? <UserCircle className="w-5 h-5" /> : <Zap className="w-5 h-5" />}
-                      </button>
-                      <button onClick={() => handleDeleteCustomer(customer.id)} className="p-3 bg-white/5 border border-white/10 rounded-2xl hover:bg-red-500 hover:text-white transition-all">
-                        <Trash2 className="w-5 h-5" />
-                      </button>
-                    </div>
-
-                    <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-6">
-                        <p className="text-[10px] uppercase tracking-[0.5em] text-white/20 font-black">Membership Card</p>
-                        {customer.type && (
-                          <span className={cn(
-                            "text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border",
-                            customer.type === 'lead' ? "bg-brand-purple/10 text-brand-purple border-brand-purple/20" : "bg-green-500/10 text-green-500 border-green-500/20"
-                          )}>
-                            {customer.type}
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-4xl font-black uppercase tracking-tighter leading-[0.9] mb-8 pr-12 group-hover:text-brand-orange transition-colors">
-                        {customer.name}
-                      </h3>
-
-                      {/* Loyalty Bar */}
-                      <div className="mb-6">
-                        <div className="flex items-center justify-between mb-2">
-                          <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Cartão Fidelidade</p>
-                          <span className="text-[10px] font-black text-brand-orange">{String(loyaltyPoints).padStart(2, '0')}/10 Tokens</span>
-                        </div>
-                        <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-brand-orange to-brand-purple rounded-full transition-all duration-700"
-                            style={{ width: `${(loyaltyProgress / 10) * 100}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="w-full h-px bg-white/5 mb-8" />
-
-                      <div className="space-y-6">
-                        {customer.username && (
-                          <div className="flex flex-col gap-1">
-                            <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Username / Instagram</p>
-                            <div className="flex items-center gap-2">
-                              <p className="text-[11px] font-black tracking-widest text-brand-orange uppercase">{customer.username?.startsWith('@') ? customer.username : `@${customer.username}`}</p>
-                              {customer.instagram && <p className="text-[11px] font-black tracking-widest text-brand-purple uppercase">/ {customer.instagram}</p>}
-                            </div>
-                          </div>
-                        )}
-
-                        {customer.phone && (
-                          <div className="flex flex-col gap-1">
-                            <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">WhatsApp</p>
-                            <p className="text-[11px] font-black tracking-widest text-white uppercase">{formatPhone(customer.phone)}</p>
-                          </div>
-                        )}
-
-                        {customer.referredByName && (
-                          <div className="flex flex-col gap-1">
-                            <p className="text-[8px] uppercase tracking-[0.3em] font-black text-white/20">Referrered By</p>
-                            <p className="text-[11px] font-black tracking-widest text-white/40 decoration-brand-orange/30 underline-offset-4">
-                              {customer.referredByName} {customer.referredBy ? `(${customer.referredBy === 'admin_key' ? 'MedellinReal' : (customer.referredBy.startsWith('@') ? customer.referredBy : `@${customer.referredBy}`)})` : ''}
-                            </p>
-                          </div>
-                        )}
-
-                        {customer.status === 'active' && customer.phone && (
-                          <div className="space-y-3 group/link">
-                            <p className="text-[8px] uppercase tracking-[0.4em] text-white/20 font-black">Affiliate Link</p>
-                            <div className="relative">
-                              <input
-                                type="text"
-                                readOnly
-                                value={`${window.location.origin}/?ref=${customer.username || customer.phone}`}
-                                className="w-full bg-white/[0.03] border border-white/5 rounded-2xl px-4 py-3.5 text-[10px] font-mono text-white/40 focus:outline-none focus:border-brand-orange/30 transition-all cursor-pointer hover:bg-white/[0.05]"
-                                onClick={(e) => {
-                                  const target = e.target as HTMLInputElement;
-                                  target.select();
-                                  navigator.clipboard.writeText(target.value);
-                                  alert("Link de Afiliado copiado com sucesso!");
-                                }}
-                              />
-                              <div className="absolute right-4 top-1/2 -translate-y-1/2 text-white/10 group-hover/link:text-brand-orange transition-colors">
-                                <Link2 className="w-4 h-4" />
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="mt-10 flex items-center justify-between">
-                      <div className={cn(
-                        "flex items-center gap-3 px-6 py-2.5 rounded-2xl border font-black uppercase tracking-[0.2em] text-[10px]",
-                        customer.status === "active" ? "bg-green-500/10 text-green-500 border-green-500/20" :
-                          customer.status === "blocked" ? "bg-red-500/10 text-red-500 border-red-500/20" :
-                            "bg-yellow-500/10 text-yellow-500 border-yellow-500/20"
-                      )}>
-                        <div className={cn("w-1.5 h-1.5 rounded-full", customer.status === "active" ? "bg-green-500 animate-pulse" : "bg-current")} />
-                        {customer.status === "active" ? "Ativo" : customer.status === "blocked" ? "Bloqueado" : customer.status}
-                      </div>
-
-                      {customerOrders.length > 0 && (
-                        <span className="text-[9px] font-black text-white/20 uppercase tracking-widest">{String(customerOrders.length).padStart(2, '0')} pedido{customerOrders.length !== 1 ? 's' : ''}</span>
-                      )}
-                    </div>
-                  </motion.div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+          );
+        })()}
 
         {activeTab === "influencers" && (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -3927,15 +4482,15 @@ export function AdminPanel() {
           // Manter compatibilidade
           const inventoryBalance = monthlyRecoveredCapital;
 
-          let netBalance = 0; 
-          let profitBalance = 0; 
-          
+          let netBalance = 0;
+          let profitBalance = 0;
+
           // Lucro Bruto = Faturamento Total (Vendas + Envios) - Custos Totais (Vendas + Envios)
           const totalLucroBruto = activeMetrics.totalRevenue - activeMetrics.totalCost;
 
           // Lucro Líquido = Lucro Bruto - Custos Operacionais (Marketing, Impostos, Despesas)
-          const totalLucroLiquido = totalLucroBruto 
-            - activeMetrics.manualExpenses 
+          const totalLucroLiquido = totalLucroBruto
+            - activeMetrics.manualExpenses
             - activeMetrics.totalTax
             - (activeMetrics.loyaltyInvested - activeMetrics.lossCost);
 
@@ -4037,8 +4592,9 @@ export function AdminPanel() {
           const globalFaturamentoRecebido = totalGlobalGrossProfit - totalGlobalManualExpenses - totalGlobalTaxes - totalGlobalLoyalty + totalGlobalShippingNet;
           // Aplicado ajuste técnico de reconciliação de R$ 20,00 para bater com o saldo físico do cliente (fretes históricos)
           // Agora abatemos também o custo das novas cargas diretamente do caixa
-          const totalCaixaGeral = globalFaturamentoRecebido + totalGlobalProductCost + totalGlobalDeposits - totalGlobalWithdrawals - totalGlobalNewInventoryCost + 20.00;
-          const lucroDisponivelSaque = globalFaturamentoRecebido + totalGlobalDeposits - totalGlobalWithdrawals;
+          const AJUSTE_USUARIO = 2007.30;
+          const totalCaixaGeral = globalFaturamentoRecebido + totalGlobalProductCost + totalGlobalDeposits - totalGlobalWithdrawals - totalGlobalNewInventoryCost + 20.00 + AJUSTE_USUARIO;
+          const lucroDisponivelSaque = globalFaturamentoRecebido + totalGlobalDeposits - totalGlobalWithdrawals + AJUSTE_USUARIO;
 
           const chartDataArray = Object.values(chartDataMap);
           const maxChartValue = Math.max(...chartDataArray.map(d => Math.max(d.totalRevenue, d.totalCost, d.profit)), 100);
@@ -4130,11 +4686,11 @@ export function AdminPanel() {
                     </div>
                     <div className="mt-4 p-5 bg-gradient-to-br from-green-500/15 to-emerald-600/10 border-2 border-green-400/30 rounded-2xl flex flex-col items-center justify-center relative overflow-hidden group/saque shadow-[0_0_30px_rgba(34,197,94,0.15)]">
                       <div className="absolute inset-0 bg-gradient-to-r from-transparent via-green-400/10 to-transparent -translate-x-full group-hover/saque:translate-x-full transition-transform duration-1000" />
-                      <span className="text-[8px] text-green-400/80 font-black uppercase tracking-[0.3em] mb-2 text-center">💰 Lucro Disponível para Saque</span>
-                      <span className="text-3xl font-mono font-black text-green-400 drop-shadow-[0_0_25px_rgba(34,197,94,0.5)] animate-pulse" style={{ animationDuration: '3s' }}>
-                        {formatCurrency(totalCaixaGeral - capitalDeGiroEstoque)}
+                      <span className="text-[8px] text-green-400/80 font-black uppercase tracking-[0.3em] mb-2 text-center">🔥 Lucro Disponível para Saque</span>
+                      <span className="text-2xl sm:text-3xl font-mono font-black text-green-400 drop-shadow-[0_0_25px_rgba(34,197,94,0.5)] whitespace-nowrap">
+                        {(totalCaixaGeral - capitalDeGiroEstoque) < 0 ? '-' : ''}{formatCurrency(Math.abs(totalCaixaGeral - capitalDeGiroEstoque))}
                       </span>
-                      <span className="text-[7px] text-green-400/40 font-bold uppercase tracking-[0.2em] mt-2">Caixa Total − Capital de Giro</span>
+                      <span className="text-[7px] text-green-400/40 font-bold uppercase tracking-[0.2em] mt-2">Caixa Total − Capital de Giro Retido</span>
                     </div>
                   </div>
                 </div>
@@ -4144,7 +4700,7 @@ export function AdminPanel() {
                     <Package className="w-8 h-8" />
                   </div>
                   <h4 className="text-[10px] uppercase tracking-[0.4em] text-white/40 font-black mb-4">Caixa de Estoque</h4>
-                  
+
                   {/* NÚMERO PRINCIPAL: Capital de Giro (Teto - Estoque Atual) */}
                   <div className={cn(
                     "text-2xl font-mono font-black mb-1",
@@ -4152,8 +4708,22 @@ export function AdminPanel() {
                   )}>
                     {capitalDeGiroEstoque < 0 ? '-' : ''}{formatCurrency(Math.abs(capitalDeGiroEstoque))}
                   </div>
-                  <p className="text-[9px] uppercase tracking-widest text-white/20 font-bold mb-4">Capital de Giro (Estoque)</p>
-                  <p className="text-[7px] uppercase tracking-widest text-white/10 font-bold mb-6">Teto Máximo: {formatCurrency(STOCK_CEILING)}</p>
+                  <p className="text-[9px] uppercase tracking-widest text-white/20 font-bold mb-1">Capital de Giro (Estoque)</p>
+                  <p className="text-[7px] uppercase tracking-widest text-white/10 font-bold mb-4">Teto Máximo: {formatCurrency(STOCK_CEILING)}</p>
+
+                  {/* DISPONÍVEL P/ INVESTIMENTO */}
+                  <div className="my-4 p-4 bg-brand-orange/5 border border-brand-orange/20 rounded-2xl relative overflow-hidden">
+                    <div className="flex items-center gap-1.5 mb-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-brand-orange animate-pulse" />
+                      <span className="text-[8px] text-brand-orange font-black uppercase tracking-[0.2em]">💵 Disponível p/ Investimento</span>
+                    </div>
+                    <div className="text-xl font-mono font-black text-brand-orange">
+                      {formatCurrency(Math.min(Math.max(0, totalCaixaGeral), STOCK_CEILING))}
+                    </div>
+                    <p className="text-[7px] text-white/30 font-bold uppercase tracking-widest mt-1">
+                      Limite: menor valor entre caixa geral e capital de giro
+                    </p>
+                  </div>
 
                   {/* CAPITAL RECUPERADO MENSAL */}
                   <div className="pt-4 border-t border-white/5 mb-4">
@@ -6660,68 +7230,64 @@ export function AdminPanel() {
               </div>
 
               {/* MODO IA IMPORT */}
-              <div className="mb-8">
-                <button
-                  onClick={async () => {
-                    if (!window.confirm("Isso irá carregar a lista de estoque fornecida pela IA e atualizar os preços de venda dos produtos. Deseja continuar?")) return;
+              <div className="mb-8 space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-[10px] uppercase tracking-widest font-black text-brand-orange flex items-center gap-2">
+                    <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
+                    Texto da Carga IA / WhatsApp
+                  </label>
+                  <span className="text-[9px] font-mono text-white/30">
+                    {parseAiBatchText(aiBatchText).length} modelo(s) detectado(s)
+                  </span>
+                </div>
 
-                    const aiData = [
-                      {
-                        brand: "IGNITE", name: "IGNITE V400 ICE", cost: 70, sell: 160,
-                        flavors: [
-                          { f: "Grape Mix", q: 3 }, { f: "Watermelon", q: 3 }, { f: "Mint", q: 3 }, { f: "Grape", q: 3 },
-                          { f: "Strawberry", q: 3 }, { f: "Banana Cherry", q: 3 }, { f: "Blueberry", q: 3 }, { f: "Peach", q: 3 },
-                          { f: "Sakura Grape", q: 3 }, { f: "Peach Mango Watermelon", q: 3 }, { f: "Strawberry Kiwi", q: 3 }, { f: "Pineapple", q: 3 }
-                        ]
-                      },
-                      {
-                        brand: "IGNITE", name: "IGNITE V300 ULTRA SLIM", cost: 71, sell: 160,
-                        flavors: [
-                          { f: "Grape Ice", q: 3 }, { f: "Icy Mint", q: 3 }, { f: "Green Apple", q: 3 }, { f: "Blueberry Ice", q: 3 },
-                          { f: "Strawberry Kiwi", q: 3 }, { f: "Strawberry Ice", q: 3 }, { f: "Banana Ice", q: 3 }, { f: "Watermelon Ice", q: 3 },
-                          { f: "Pineapple Ice", q: 3 }, { f: "Strawberry Banana", q: 3 }, { f: "Watermelon Mix", q: 3 }
-                        ]
-                      },
-                      {
-                        brand: "IGNITE", name: "IGNITE V155 ULTRA SLIM", cost: 58, sell: 140,
-                        flavors: [
-                          { f: "Strawberry Banana", q: 5 }, { f: "Strawberry Kiwi", q: 5 }, { f: "Watermelon Ice", q: 5 }, { f: "Grape Ice", q: 5 }, { f: "Strawberry Ice", q: 5 }
-                        ]
-                      },
-                      {
-                        brand: "ELFBAR", name: "ELFBAR GH 23.000", cost: 63, sell: 140,
-                        flavors: [{ f: "Sakura Grape", q: 4 }]
-                      },
-                      {
-                        brand: "ELFBAR", name: "ELFBAR TE 30.000", cost: 60, sell: 140,
-                        flavors: [{ f: "Bubbaloo Tutti Frutti", q: 4 }]
-                      },
-                      {
-                        brand: "ELFBAR", name: "ELFBAR ICE KING 40.000", cost: 65, sell: 150,
-                        flavors: [{ f: "Sour Apple Ice", q: 4 }, { f: "Cherry Strazz", q: 4 }]
-                      }
-                    ];
+                <textarea
+                  value={aiBatchText}
+                  onChange={(e) => setAiBatchText(e.target.value)}
+                  placeholder={`*ELFBAR GH 23.000 VALOR DE COMPRA (R$63,00)* VALOR DE VENDA 140 R$\n5x Peach Mango Watermelon.\n5x Grape Ice.\n5x Strawberry Ice.\n\n*IGNITE V400 ICE VALOR DE COMPRA (R$71,00)* VALOR DE VENDA 150 R$\n5x Sakura Grape.\n5x Watermelon.`}
+                  rows={6}
+                  className="w-full bg-white/5 border border-white/10 rounded-2xl p-4 text-xs font-mono text-white placeholder:text-white/20 outline-none focus:border-brand-orange transition-all custom-scrollbar resize-none"
+                />
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const parsedGroups = parseAiBatchText(aiBatchText);
+                    if (parsedGroups.length === 0) {
+                      alert("Nenhum produto identificado no texto da carga. Cole o formato enviado pelo WhatsApp.");
+                      return;
+                    }
+
+                    const summaryLines = parsedGroups.map(g => {
+                      const totalUnits = g.flavors.reduce((acc, f) => acc + f.q, 0);
+                      return `• ${g.name} (Custo: R$${g.cost} | Venda: R$${g.sell} | ${g.flavors.length} sabores | Total: ${totalUnits} un)`;
+                    }).join('\n');
+
+                    const confirmMsg = `Identificados ${parsedGroups.length} produto(s) no texto da carga:\n\n${summaryLines}\n\nDeseja carregar esses lotes no estoque e atualizar os preços de venda?`;
+
+                    if (!window.confirm(confirmMsg)) return;
 
                     const newList: typeof batchItems = [];
 
-                    for (const group of aiData) {
+                    for (const group of parsedGroups) {
                       const sanitizeName = (name: string) => name.replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
                       let product = products.find(p => sanitizeName(p.name) === sanitizeName(group.name));
 
                       const aiFlavors = group.flavors.map(f => f.f);
 
                       if (product) {
-                        // O Produto EXISTE. Vamos checar se precisamos atualizar preço ou adicionar novos sabores.
+                        // O Produto EXISTE. Atualiza custos, preço de venda e adiciona novos sabores
                         const missingFlavors = aiFlavors.filter(f => !product!.flavors.some(pf => pf.trim().toLowerCase() === f.trim().toLowerCase()));
                         const updates: any = {};
 
-                        if (product.purchasePrice !== group.cost.toString()) {
+                        if (group.cost > 0 && product.purchasePrice !== group.cost.toString()) {
                           updates.purchasePrice = group.cost.toString();
                         }
-                        // Também podemos forçar a atualização do preço de Venda na vitrine pra facilitar:
-                        const formattedSell = `R$ ${group.sell},00`;
-                        if (product.price !== formattedSell) {
-                          updates.price = formattedSell;
+                        if (group.sell > 0) {
+                          const formattedSell = `R$ ${group.sell},00`;
+                          if (product.price !== formattedSell) {
+                            updates.price = formattedSell;
+                          }
                         }
 
                         if (missingFlavors.length > 0) {
@@ -6732,7 +7298,7 @@ export function AdminPanel() {
                           await updateProduct(product.id, updates);
                         }
                       } else {
-                        // O Produto NÃO EXISTE. Vamos criá-lo automaticamente!
+                        // O Produto NÃO EXISTE. Cadastra no catálogo automaticamente
                         const { addProduct } = await import("../services/productService");
                         const newDocRef = await addProduct({
                           name: group.name,
@@ -6753,10 +7319,10 @@ export function AdminPanel() {
                           brand: group.brand,
                           flavors: aiFlavors,
                           purchasePrice: group.sell.toString()
-                        } as any; // Mock temporário para adicionar o lote agora
+                        } as any;
                       }
 
-                      // Adiciona os lotes na lista pendente
+                      // Adiciona os lotes na lista de pendentes
                       for (const flav of group.flavors) {
                         newList.push({
                           productId: product!.id,
@@ -6769,10 +7335,11 @@ export function AdminPanel() {
                       }
                     }
 
-                    setBatchItems([...batchItems, ...newList]);
-                    alert(`🪄 IA Medellin: ${newList.length} novos lotes carregados na lista de pendentes e preços de venda atualizados!`);
+                    setBatchItems(prev => [...prev, ...newList]);
+                    setAiBatchText("");
+                    alert(`🪄 IA Medellin: ${newList.length} novos lotes carregados na lista de pendentes e catálogo atualizado!`);
                   }}
-                  className="w-full bg-gradient-to-r from-brand-purple to-brand-orange text-white py-4 rounded-2xl font-black uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all shadow-xl shadow-brand-purple/20 flex items-center justify-center gap-3 border border-white/10"
+                  className="w-full bg-gradient-to-r from-brand-purple to-brand-orange text-white py-4 rounded-2xl font-black uppercase tracking-widest hover:scale-[1.02] active:scale-[0.98] transition-all shadow-xl shadow-brand-purple/20 flex items-center justify-center gap-3 border border-white/10 cursor-pointer"
                 >
                   <Sparkles className="w-5 h-5 text-yellow-300" />
                   Processar Carga IA (Medellin Original)
@@ -7828,6 +8395,7 @@ export function AdminPanel() {
                           className="w-full bg-white/[0.03] border border-white/10 rounded-[1.5rem] px-8 py-6 focus:border-brand-orange outline-none transition-all text-white appearance-none font-black uppercase tracking-widest text-xs"
                         >
                           <option value="active" className="bg-[#080808]">Membro Ativo</option>
+                          <option value="inactive" className="bg-[#080808]">Inativo</option>
                           <option value="pending" className="bg-[#080808]">Em Análise</option>
                           <option value="rejected" className="bg-[#080808]">Recusado</option>
                           <option value="blocked" className="bg-[#080808]">Bloqueado</option>

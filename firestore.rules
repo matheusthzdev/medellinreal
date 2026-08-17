@@ -111,5 +111,17 @@ service cloud.firestore {
       // Open for consignment tracking
       allow read, write: if true;
     }
+
+    match /settings/{docId} {
+      allow read, write: if true;
+    }
+
+    match /operational_materials/{materialId} {
+      allow read, write: if true;
+    }
+
+    match /passwordResetLogs/{logId} {
+      allow read, write: if true;
+    }
   }
 }
